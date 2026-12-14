@@ -93,10 +93,27 @@ kbd { font-family: var(--font); color: var(--muted); border: 1px solid var(--bor
 .markdown pre { overflow: auto; background: var(--code-bg); padding: 1em 1.15em; border: 1px solid var(--border); border-radius: var(--radius-control); tab-size: 4; }
 .markdown code { font: .89em/1.65 var(--mono); color: var(--code-heading); }
 .markdown :not(pre) > code { background: var(--code-bg); padding: 2px 5px; border-radius: min(4px, var(--radius-control)); }
-.markdown .hljs-keyword, .markdown .hljs-literal, .markdown .hljs-number { color: var(--code-keyword); }
-.markdown .hljs-string, .markdown .hljs-attr { color: var(--code-string); }
-.markdown .hljs-comment { color: var(--muted); }
-.markdown table { display: block; overflow-x: auto; border-collapse: collapse; }
+.syntax-keyword, .syntax-constant { color: var(--code-keyword); }
+.syntax-string, .syntax-string-expression { color: var(--code-string); }
+.syntax-comment { color: var(--muted); }
+.syntax-function, .syntax-link { color: var(--accent-strong); }
+.syntax-parameter, .syntax-punctuation { color: var(--muted); }
+.syntax-strong { font-weight: 650; }
+.syntax-emphasis { font-style: italic; }
+.syntax-underline { text-decoration-line: underline; }
+.syntax-strike { text-decoration-line: line-through; }
+.syntax-underline.syntax-strike { text-decoration-line: underline line-through; }
+.code-block { min-width: 0; background: var(--code-bg); border: 1px solid var(--border); border-radius: var(--radius-control); }
+.code-bar { display: flex; align-items: center; justify-content: space-between; min-height: 37px; padding: 2px 8px 2px 14px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+.code-bar > div { display: flex; align-items: center; gap: 2px; }
+.code-bar .icon-btn { width: 28px; height: 28px; }
+.code-block pre { background: none; border: 0; padding: .9em 1em; margin: 0; }
+.code-block code { white-space: pre; }
+.numbered-code { counter-reset: code-line; }
+.numbered-code .code-line { counter-increment: code-line; }
+.numbered-code .code-line::before { content: counter(code-line); display: inline-block; min-width: 3ch; margin-inline-end: 2ch; text-align: right; color: var(--muted); user-select: none; }
+.markdown-table { min-width: 0; max-width: 100%; overflow-x: auto; }
+.markdown table { border-collapse: collapse; width: max-content; min-width: min(100%, 28rem); }
 .markdown td, .markdown th { border: 1px solid var(--border); padding: .55em .78em; }
 .markdown tbody tr:nth-child(even) { background: var(--collection); }
 .markdown th { background: var(--soft); text-align: left; }

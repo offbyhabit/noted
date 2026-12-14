@@ -32,7 +32,7 @@ test('Markdown, safe rendering, notebook organization, appearance, and mind map'
   await page.getByRole('button', { name: 'Read', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Rosemary' })).toBeVisible()
   await expect(page.locator('.markdown .katex')).toBeVisible()
-  await expect(page.locator('.markdown .hljs-keyword')).toHaveText('const')
+  await expect(page.locator('.markdown .syntax-keyword').filter({ hasText: /^const$/ })).toBeVisible()
   await expect(page.getByRole('img', { name: 'Mermaid diagram' })).toBeVisible()
   await expect(page.locator('.markdown script')).toHaveCount(0)
   await page.getByRole('button', { name: 'New notebook', exact: true }).click()
@@ -324,3 +324,209 @@ test('Trash exposes single, selected, and empty-trash deletion with confirmation
   }
   expect((await page.request.get('/api/v1/notes/' + ids.get(titles[0]))).status()).toBe(200)
 })
+
+test('technical Markdown renders semantic tables, fences, clipboard, and safe links', async ({ page, browser }) => {
+  test.setTimeout(75_000)
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await register(page, 'technicalmarkdown')
+  const body = [
+    '## System recovery', '',
+    '[Jump to recovery](#system-recovery)', '',
+    '| Stage | Verification | Time |',
+    '| :--- | :---: | ---: |',
+    '| **Restore** | `db\\|wal` | 18 ms |',
+    '| [Verify](https://example.test) | | 32 ms |', '',
+    '- [ ] Verify snapshot', '',
+    '~~~go', 'package main', '', 'func main() {', '    println("ready")', '}', '~~~', '',
+    '```dockerfile', 'FROM scratch', 'COPY binary /noted', '```', '',
+    '```unknown-grammar', '  keep  whitespace', '```', '',
+    'Recovery is verified.[^recovery]', '', '[^recovery]: Check WAL integrity.', '',
+    '[Run script](javascript:alert\u00281\u0029)', '',
+    '<script>document.body.dataset.markdownExecuted = "yes"</script>',
+  ].join('\n')
+  await writeNote(page, 'Recovery runbook', body)
+  await page.getByRole('button', { name: 'Read', exact: true }).click()
+  const reading = page.locator('.reading-pane')
+  const table = reading.getByRole('table')
+  await expect(table.getByRole('columnheader').nth(1)).toHaveCSS('text-align', 'center')
+  await expect(table.getByRole('columnheader').nth(2)).toHaveCSS('text-align', 'right')
+  await expect(table.getByRole('cell', { name: 'db|wal', exact: true })).toBeVisible()
+  await expect(table.getByRole('row').nth(2).getByRole('cell').nth(1)).toHaveText('')
+  await expect(reading.getByRole('link', { name: 'Jump to recovery' })).toHaveAttribute('href', '#heading-system-recovery')
+  await expect(reading.getByText('Check WAL integrity.')).toBeVisible()
+  await expect(reading.getByRole('checkbox')).toBeDisabled()
+  await expect(reading.getByRole('link', { name: 'Run script' })).toHaveCount(0)
+  await expect(page.locator('[data-markdown-executed]')).toHaveCount(0)
+  const go = reading.locator('.code-block').filter({ has: page.getByText('Go', { exact: true }) })
+  await expect(go.locator('.syntax-keyword').first()).toBeVisible()
+  const docker = reading.locator('.code-block').filter({ has: page.getByText('Dockerfile', { exact: true }) })
+  await docker.scrollIntoViewIfNeeded()
+  await expect(docker.locator('[class^=syntax-]').first()).toBeVisible()
+  const unknown = reading.locator('.code-block').filter({ has: page.getByText('unknown-grammar', { exact: true }) })
+  await expect(unknown.locator('code')).toHaveJSProperty('textContent', '  keep  whitespace\n')
+  await go.getByRole('button', { name: 'Line numbers' }).click()
+  await expect(go.locator('code')).toHaveClass('numbered-code')
+  await go.getByRole('button', { name: 'Copy code' }).click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('    println("ready")')
+  await expect.poll(async () => {
+    const response = await page.request.get('/api/v1/notes')
+    return (await response.json()).records[0]?.data.body
+  }).toBe(body)
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(page.locator('.theme')).toHaveAttribute('data-scheme', 'light')
+
+  await page.getByRole('button', { name: 'Share note', exact: true }).click()
+  const share = page.getByRole('dialog', { name: 'Share note' })
+  await share.getByRole('button', { name: 'Create public link' }).click()
+  const link = await share.getByRole('textbox', { name: 'Public link' }).inputValue()
+  const guest = await browser.newContext()
+  try {
+    const published = await guest.newPage()
+    await published.goto(link)
+    await expect(published.getByRole('table')).toBeVisible()
+    await expect(published.getByRole('checkbox')).toBeDisabled()
+    await expect(published.locator('.code-block .syntax-keyword').first()).toBeVisible()
+    await expect(published.getByRole('link', { name: 'Run script' })).toHaveCount(0)
+  } finally { await guest.close() }
+  await share.getByRole('button', { name: 'Close dialog' }).click()
+  await test.step('Highlight every supported grammar locally', () => checkSyntaxGrammars(page))
+})
+
+test('table grid edits canonical Markdown and preserves undo across modes and reload', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await register(page, 'tableediting')
+  await writeNote(page, 'Deployment matrix', '')
+  await page.getByRole('button', { name: 'Source', exact: true }).click()
+  const toolbox = page.getByRole('group', { name: 'Markdown formatting' })
+  await toolbox.getByRole('button', { name: 'Insert table' }).click()
+  const insert = page.getByRole('dialog', { name: 'Insert Markdown table' })
+  await insert.getByLabel('Columns').fill('2')
+  await insert.getByLabel('Body rows').fill('2')
+  await insert.getByRole('button', { name: 'Insert table' }).click()
+  await toolbox.getByRole('button', { name: 'Insert table' }).click()
+  const grid = page.getByRole('dialog', { name: 'Edit Markdown table' })
+  await grid.getByLabel('Header 1', { exact: true }).fill('Service')
+  await grid.getByLabel('Header 2', { exact: true }).fill('Notes')
+  await page.evaluate(() => navigator.clipboard.writeText('noted\tready | healthy\npostgres\tstandby'))
+  await grid.getByRole('textbox', { name: 'Row 1, column 1', exact: true }).press('Control+v')
+  await expect(grid.getByRole('textbox', { name: 'Row 1, column 2', exact: true })).toHaveValue('ready | healthy')
+  await grid.getByRole('textbox', { name: 'Row 1, column 2', exact: true }).focus()
+  await grid.getByLabel('Column 2 alignment').selectOption('right')
+  await grid.getByRole('button', { name: 'Add column', exact: true }).click()
+  await expect(grid.getByRole('textbox', { name: 'Row 1, column 3', exact: true })).toBeFocused()
+  await grid.getByRole('button', { name: 'Remove column', exact: true }).click()
+  await expect(grid.getByLabel('Header 3', { exact: true })).toHaveCount(0)
+  await grid.getByRole('button', { name: 'Add row', exact: true }).click()
+  await expect(grid.getByRole('textbox', { name: 'Row 2, column 2', exact: true })).toBeFocused()
+  await grid.getByRole('button', { name: 'Remove row', exact: true }).click()
+  await grid.getByRole('button', { name: 'Apply table' }).click()
+
+  await page.getByRole('button', { name: 'Read', exact: true }).click()
+  const table = page.locator('.reading-pane').getByRole('table')
+  await expect(table.getByRole('cell', { name: 'ready | healthy', exact: true })).toBeVisible()
+  await expect(table.getByRole('columnheader', { name: 'Notes' })).toHaveCSS('text-align', 'right')
+  await page.getByRole('button', { name: 'Source', exact: true }).click()
+  const source = page.getByRole('textbox', { name: 'Markdown source' })
+  await source.press('Control+z')
+  await expect(source).toContainText('Column 1')
+  await source.press('Control+y')
+  await expect(source).toContainText('ready \\| healthy')
+  await expect.poll(async () => {
+    const response = await page.request.get('/api/v1/notes')
+    return (await response.json()).records[0]?.data.body
+  }).toContain('ready \\| healthy')
+  await page.reload()
+  await page.getByRole('button', { name: /Deployment matrix/ }).click()
+  await page.getByRole('button', { name: 'Read', exact: true }).click()
+  await expect(table.getByRole('cell', { name: 'postgres' })).toBeVisible()
+})
+
+test('live blocks reveal source and editable previews toggle tasks', async ({ page }) => {
+  await register(page, 'livemarkdown')
+  const body = '# Build\n\n| Build | State |\n| --- | --- |\n| Compiler | Ready |\n\n- [ ] Verify build\n\n```rust\nfn main() {}\n```\n\nEnd'
+  await writeNote(page, 'Build checklist', body)
+  await page.getByRole('button', { name: 'Live', exact: true }).click()
+  const editing = page.getByRole('textbox', { name: 'Markdown source' })
+  await editing.press('Control+End')
+  await expect(page.locator('.cm-markdown-block').getByRole('table')).toBeVisible()
+  await expect(page.locator('.cm-markdown-block .syntax-keyword').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Edit table source' }).click()
+  await expect(editing).toContainText('| Build | State |')
+  await editing.press('Control+End')
+  await page.getByRole('checkbox', { name: 'Complete task' }).click()
+  await expect(page.getByRole('checkbox', { name: 'Mark task incomplete' })).toBeChecked()
+  await page.getByRole('button', { name: 'Split', exact: true }).click()
+  await expect(page.getByRole('checkbox', { name: 'Sync scrolling' })).toBeChecked()
+  await page.getByRole('checkbox', { name: 'Sync scrolling' }).uncheck()
+  await page.locator('.reading-pane').getByRole('checkbox', { name: 'Mark task incomplete' }).click()
+  await expect(page.locator('.reading-pane').getByRole('checkbox', { name: 'Complete task' })).not.toBeChecked()
+  await page.getByRole('button', { name: 'Source', exact: true }).click()
+  await expect(editing).toContainText('- [ ] Verify build')
+
+  await editing.press('Control+End')
+  await page.getByRole('group', { name: 'Markdown formatting' }).getByRole('button', { name: 'Code block', exact: true }).click()
+  const insert = page.getByRole('dialog', { name: 'Insert code block' })
+  await insert.getByLabel('Language').selectOption('python')
+  await insert.getByRole('button', { name: 'Insert code block', exact: true }).click()
+  await expect(editing).toBeFocused()
+  await page.keyboard.type('print("ok")')
+  await expect(editing).toContainText('```python')
+  await expect(editing).toContainText('print("ok")')
+
+  const toolbar = page.getByRole('group', { name: 'Markdown formatting' })
+  for (const [label, output] of [
+    ['Bold', '**selected**'], ['Italic', '*selected*'], ['Strikethrough', '~~selected~~'],
+    ['Inline code', '`selected`'], ['Insert link', '[selected](https://example.com)'],
+    ['Insert image', '![selected](https://example.com)'], ['Bulleted list', '- selected'],
+    ['Numbered list', '1. selected'], ['Checklist', '- [ ] selected'], ['Quote', '> selected'],
+    ['Insert math', '$selected$'],
+  ]) {
+    await editing.fill('selected')
+    await editing.press('Control+a')
+    await toolbar.getByRole('button', { name: label, exact: true }).click()
+    await expect(editing).toContainText(output)
+  }
+  await toolbar.getByRole('button', { name: 'Heading', exact: true }).click()
+  const heading = page.getByRole('dialog', { name: 'Apply heading' })
+  await heading.getByLabel('Heading level').selectOption('3')
+  await heading.getByRole('button', { name: 'Apply heading', exact: true }).click()
+  await expect(editing).toContainText('### $selected$')
+  await toolbar.getByRole('button', { name: 'Horizontal rule' }).click()
+  await expect(editing).toContainText('---')
+  await toolbar.getByRole('button', { name: 'Mermaid diagram' }).click()
+  await expect(editing).toContainText('```mermaid')
+})
+
+async function checkSyntaxGrammars(page: Page) {
+  const samples = [
+    ['go', 'Go', 'package main\nfunc main() {}'],
+    ['js', 'JavaScript', 'const ready = true;'],
+    ['ts', 'TypeScript', 'const ready: boolean = true;'],
+    ['python', 'Python', 'def ready():\n    return True'],
+    ['rust', 'Rust', 'fn main() {}'],
+    ['c', 'C', '#include <stdio.h>\nint main(void) { return 0; }'],
+    ['cpp', 'C++', 'int main() { return 0; }'],
+    ['java', 'Java', 'public class Ready {}'],
+    ['bash', 'Bash', 'if true; then\n  echo ready\nfi'],
+    ['sql', 'SQL', 'SELECT title FROM notes;'],
+    ['html', 'HTML', '<main id="ready">Ready</main>'],
+    ['css', 'CSS', '.ready { color: red; }'],
+    ['json', 'JSON', '{"ready": true}'],
+    ['yaml', 'YAML', 'ready: true'],
+    ['toml', 'TOML', '[state]\nready = true'],
+    ['xml', 'XML', '<state ready="true"/>'],
+    ['dockerfile', 'Dockerfile', 'FROM scratch\nCOPY app /app'],
+    ['markdown', 'Markdown', '# Ready\n\n**Checked**'],
+  ]
+  const fence = String.fromCharCode(96).repeat(3)
+  const body = samples.map(([language, , code]) => fence + language + '\n' + code + '\n' + fence).join('\n\n')
+  await writeNote(page, 'Local grammars', body)
+  await page.getByRole('button', { name: 'Read', exact: true }).click()
+  for (const [, label, code] of samples) {
+    const block = page.locator('.reading-pane .code-block').filter({ has: page.getByText(label, { exact: true }) })
+    await block.scrollIntoViewIfNeeded()
+    await expect(block.locator('[class^=syntax-]').first()).toBeVisible()
+    await expect(block.locator('code')).toHaveJSProperty('textContent', code + '\n')
+  }
+}

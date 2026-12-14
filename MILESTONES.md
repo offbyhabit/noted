@@ -17,7 +17,19 @@ Resume at the first milestone without a verified production deployment. Apply th
 - The `main` push triggered the [Silicon deployment](https://offbyhabit.net/deployments/03c21a65-0117-4949-bb9e-32865d9d4ca0), which reached Healthy. The running container reported the exact verified SHA. The public landing page and readiness probe passed.
 - The public proxy accepted the authenticated release smoke after the client identified itself explicitly. Production registration stayed closed. The dedicated account signed in, wrote and read a Markdown fixture through sync, confirmed the note was private, removed it, and signed out.
 - Candidate promotion is an operator step that checks GitHub Actions before pushing to `main`. Silicon performs the rollout automatically.
+- The smoke-client and evidence follow-up [`15f7ddf`](https://github.com/offbyhabit/noted/commit/15f7ddfb94b31ae5f1bb469d8636205c55f916b2) passed [CI](https://github.com/offbyhabit/noted/actions/runs/49407620709), reached [Healthy in Silicon](https://offbyhabit.net/deployments/e453bd5b-6b8d-46b6-9ef2-12216a06042f), and passed the authenticated smoke again.
+
+## M0.1 · Markdown editor and rendering
+
+**In progress.** Browser inspection reproduced raw table syntax and task markers in Live, missing Dockerfile colors in Read, and absent code actions. CodeMirror had used its base CommonMark parser. The original shared highlighter loaded a limited grammar set, and the editor never projected tables as semantic blocks.
+
+- The shared, sanitized renderer serves Live components, readings, split previews, and public shares. Shiki loads local grammars on demand. Code block copy and line-number controls preserve indentation. GFM tables use semantic elements and scroll when wide.
+- CodeMirror maintains Markdown as source across every mode. Live uses syntax tree widgets, Split has optional linked scrolling, and Read preserves the editable session's history. Table controls modify the underlying Markdown in an undoable transaction. Nested tables remain readable and editable in Source and Split.
+- The browser fixtures cover 18 grammars, GFM alignment and escapes, spreadsheet paste, table undo and redo, persistence, toolbar operations, editable tasks, public rendering, and blocked script links. Existing synchronization and account tests continue to run.
+- Inspected desktop dark and 390px light previews at native viewport size and verified linked scrolling. The initial Markdown JS artifact decreased from 1,227 kB to about 1,082 kB before gzip. Several grammars and diagram engines remain large lazy chunks.
+- Live renders top-level tables and fences away from the cursor. It keeps the Markdown source available for deeply nested or oversized blocks. Code above the syntax highlighting budget remains copyable as plain text.
+- Candidate CI, release SHA, and production browser verification are pending.
 
 ## Later milestones
 
-M0.1 and M1–M9 are queued in [ROADMAP.md](ROADMAP.md).
+M1–M9 are queued in [ROADMAP.md](ROADMAP.md).

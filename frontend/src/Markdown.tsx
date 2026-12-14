@@ -1,130 +1,27 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import ReactMarkdown, { type Components } from 'react-markdown'
-import remarkGfm from 'remark-gfm'
-import remarkMath from 'remark-math'
-import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
-import rehypeKatex from 'rehype-katex'
-import rehypeHighlight from 'rehype-highlight'
-import DOMPurify from 'dompurify'
-import 'katex/dist/katex.min.css'
-import { EditorState, Compartment } from '@codemirror/state'
+import { useDeferredValue, useEffect, useRef, useState, type RefObject } from 'react'
+import { EditorState, Compartment, Transaction } from '@codemirror/state'
 import { EditorView, highlightActiveLine, keymap, lineNumbers, placeholder } from '@codemirror/view'
 import { history, historyKeymap, defaultKeymap } from '@codemirror/commands'
-import { markdown } from '@codemirror/lang-markdown'
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { languages } from '@codemirror/language-data'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { searchKeymap } from '@codemirror/search'
 import { tags } from '@lezer/highlight'
-import { Columns2, FileCode2, BookOpen, SquarePen, Image as ImageIcon } from 'lucide-react'
+import { Columns2, FileCode2, BookOpen, SquarePen } from 'lucide-react'
 import type { Mode } from './model'
 import { applyMarkdown, floatingFormat, liveMarkdown } from './editor-tools'
+import { liveBlocks } from './markdown-live'
 
-const wiki = /\[\[([^\]\r\n]{1,300})\]\]/g
-export function wikiTitles(markdown: string) {
-  const source = markdown.replace(/^```[^\n]*\n[\s\S]*?^```[^\n]*/gm, '').replace(/`[^`\n]*`/g, '')
-  return [...new Set(Array.from(source.matchAll(wiki), match => match[1].trim()).filter(Boolean))]
-}
-
-interface Tree { type: string; value?: string; url?: string; children?: Tree[] }
-function remarkWiki() {
-  return (tree: Tree) => {
-    const visit = (node: Tree) => {
-      if (!node.children || node.type === 'link' || node.type === 'linkReference') return
-      node.children = node.children.flatMap(child => {
-        if (child.type !== 'text' || !child.value) { visit(child); return [child] }
-        let offset = 0
-        const parts: Tree[] = []
-        for (const match of child.value.matchAll(wiki)) {
-          const index = match.index
-          const title = match[1].trim()
-          parts.push({ type: 'text', value: child.value.slice(offset, index) }, { type: 'link', url: '#note=' + encodeURIComponent(title), children: [{ type: 'text', value: title }] })
-          offset = index + match[0].length
-        }
-        return [...parts, { type: 'text', value: child.value.slice(offset) }]
-      })
-    }
-    visit(tree)
-  }
-}
-
-export function safeUrl(value: string, key: string) {
-  if (!value || /[\u0000-\u0020\u007f\\]/.test(value) || value.startsWith('//')) return ''
-  if (key === 'src' && /^data:image\/(png|jpeg|gif|webp|avif);base64,[A-Za-z0-9+/=]+$/.test(value)) return value
-  try {
-    const parsed = new URL(value, location.origin)
-    if (key === 'src') return parsed.origin === location.origin || parsed.protocol === 'https:' ? value : ''
-    return ['http:', 'https:', 'mailto:'].includes(parsed.protocol) ? value : ''
-  } catch { return '' }
-}
-
-function MarkdownImage({ src, alt = '' }: { src?: string | Blob; alt?: string }) {
-  const [allowed, setAllowed] = useState(false)
-  if (typeof src !== 'string' || !src) return alt ? <span>{alt}</span> : null
-  const remote = src.startsWith('https:') && new URL(src).origin !== location.origin
-  if (remote && !allowed) return <button type="button" className="btn subtle image-consent" onClick={() => setAllowed(true)}><ImageIcon size={16} /> Load image{alt ? ' · ' + alt : ''}</button>
-  return <img src={src} alt={alt} loading="lazy" referrerPolicy="no-referrer" />
-}
-
-let mermaidQueue = Promise.resolve()
-function Mermaid({ source }: { source: string }) {
-  const [svg, setSvg] = useState('')
-  const [failed, setFailed] = useState(false)
-  useEffect(() => {
-    let cancelled = false
-    mermaidQueue = mermaidQueue.then(async () => {
-      if (cancelled || source.length > 12000) { if (!cancelled) setFailed(true); return }
-      try {
-        const { default: mermaid } = await import('mermaid')
-        mermaid.initialize({
-          startOnLoad: false, securityLevel: 'strict', htmlLabels: false, suppressErrorRendering: true,
-          maxTextSize: 12000, maxEdges: 150, secure: ['securityLevel', 'htmlLabels', 'maxTextSize', 'maxEdges', 'theme', 'secure'],
-          theme: 'neutral', flowchart: { htmlLabels: false },
-        })
-        const result = await mermaid.render('diagram-' + crypto.randomUUID(), source)
-        if (!cancelled) setSvg(DOMPurify.sanitize(result.svg, { USE_PROFILES: { svg: true, svgFilters: true }, FORBID_TAGS: ['style', 'a', 'image', 'foreignObject'], FORBID_ATTR: ['href', 'xlink:href'] }))
-      } catch { if (!cancelled) setFailed(true) }
-    })
-    return () => { cancelled = true }
-  }, [source])
-  if (failed) return <div className="diagram-error"><p>Unable to render this diagram.</p><pre>{source}</pre></div>
-  return svg ? <div className="diagram" role="img" aria-label="Mermaid diagram" dangerouslySetInnerHTML={{ __html: svg }} /> : <div className="muted">Rendering diagram…</div>
-}
-
-const schema = {
-  ...defaultSchema,
-  attributes: { ...defaultSchema.attributes, code: [['className', /^language-./, 'math-inline', 'math-display']] },
-}
-
-export function Markdown({ value, onWiki, className = '', publicView = false }: { value: string; onWiki?: (name: string) => void; className?: string; publicView?: boolean }) {
-  const components = useMemo<Components>(() => ({
-    a: ({ href, children }) => href?.startsWith('#note=')
-      ? publicView ? <span className="public-wiki">{children}</span> : <button type="button" className="wiki-link" onClick={() => onWiki?.(decodeURIComponent(href.slice(6)))} disabled={!onWiki}>{children}</button>
-      : href ? <a href={href} target={href.startsWith('#') ? undefined : '_blank'} rel="noopener noreferrer">{children}</a> : <span>{children}</span>,
-    img: ({ src, alt }) => {
-      if (publicView && typeof src === 'string' && !src.startsWith('data:') && new URL(src, location.origin).origin === location.origin) return <span>{alt}</span>
-      return <MarkdownImage key={String(src)} src={src} alt={alt} />
-    },
-    pre: ({ node, children }) => {
-      const code = node?.children[0]
-      if (code?.type === 'element' && Array.isArray(code.properties.className) && code.properties.className.includes('language-mermaid')) {
-        const source = code.children.filter(child => child.type === 'text').map(child => child.value).join('')
-        return <Mermaid key={source} source={source} />
-      }
-      return <pre>{children}</pre>
-    },
-  }), [onWiki, publicView])
-  return <div className={'markdown ' + className}><ReactMarkdown
-    skipHtml urlTransform={safeUrl} remarkPlugins={[remarkGfm, remarkMath, remarkWiki]}
-    rehypePlugins={[[rehypeSanitize, schema], [rehypeKatex, { trust: false, maxExpand: 100, maxSize: 20 }], [rehypeHighlight, { detect: false, plainText: ['mermaid'] }]]}
-    components={components}>{value}</ReactMarkdown></div>
-}
+export { Markdown, wikiTitles } from './MarkdownView'
+import { Markdown } from './MarkdownView'
 
 const highlighting = HighlightStyle.define([
   { tag: tags.heading, color: 'var(--code-heading)', fontWeight: '700' },
   { tag: tags.emphasis, fontStyle: 'italic' },
   { tag: tags.strong, fontWeight: '700' },
-  { tag: [tags.link, tags.url, tags.keyword, tags.atom], color: 'var(--code-keyword)' },
-  { tag: [tags.string, tags.inserted], color: 'var(--code-string)' },
+  { tag: [tags.link, tags.url, tags.keyword, tags.atom, tags.number, tags.bool], color: 'var(--code-keyword)' },
+  { tag: [tags.string, tags.inserted, tags.regexp], color: 'var(--code-string)' },
+  { tag: [tags.function(tags.variableName), tags.typeName, tags.tagName], color: 'var(--accent-strong)' },
   { tag: [tags.comment, tags.meta], color: 'var(--muted)' },
 ])
 const editorTheme = EditorView.theme({
@@ -151,7 +48,7 @@ export function SourceEditor({ value, onChange, readOnly = false, numbered = fal
     const editor = new EditorView({
       parent: host.current,
       state: EditorState.create({ doc: initial.current, extensions: [
-        history(), markdown({ codeLanguages: languages }), syntaxHighlighting(highlighting), editorTheme, EditorView.lineWrapping,
+        history(), markdown({ base: markdownLanguage, codeLanguages: languages, completeHTMLTags: false }), syntaxHighlighting(highlighting), editorTheme, EditorView.lineWrapping,
         placeholder('Start writing in Markdown…'), keymap.of([{ key: 'Mod-b', run: view => applyMarkdown(view, 'bold') }, { key: 'Mod-i', run: view => applyMarkdown(view, 'italic') }, ...defaultKeymap, ...historyKeymap, ...searchKeymap]),
         configuration.current.of([]),
         EditorView.contentAttributes.of({ 'aria-label': 'Markdown source' }),
@@ -165,13 +62,21 @@ export function SourceEditor({ value, onChange, readOnly = false, numbered = fal
     return () => { editor.destroy(); view.current = null; if (editorRef) editorRef.current = null }
   }, [editorRef])
   useEffect(() => {
-    view.current?.dispatch({ effects: configuration.current.reconfigure([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly), ...(numbered ? [lineNumbers()] : []), ...(live ? [liveMarkdown] : [highlightActiveLine()]), ...(!readOnly ? [floatingFormat] : [])]) })
+    view.current?.dispatch({ effects: configuration.current.reconfigure([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly), ...(numbered ? [lineNumbers()] : []), ...(live ? [liveMarkdown, liveBlocks] : [highlightActiveLine()]), ...(!readOnly ? [floatingFormat] : [])]) })
   }, [readOnly, numbered, live])
   useEffect(() => {
     const editor = view.current
-    if (editor && editor.state.doc.toString() !== value) {
+    const previous = editor?.state.doc.toString()
+    if (editor && previous !== undefined && previous !== value) {
+      let from = 0
+      let end = previous.length, replacementEnd = value.length
+      while (from < end && from < replacementEnd && previous[from] === value[from]) from++
+      while (end > from && replacementEnd > from && previous[end - 1] === value[replacementEnd - 1]) {
+        end--
+        replacementEnd--
+      }
       updating.current = true
-      editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: value } })
+      editor.dispatch({ changes: { from, to: end, insert: value.slice(from, replacementEnd) }, annotations: Transaction.addToHistory.of(false) })
       updating.current = false
     }
   }, [value])
@@ -184,8 +89,49 @@ export function ModeSwitch({ mode, setMode }: { mode: Mode; setMode: (mode: Mode
   </div>
 }
 export function EditorBody({ mode, body, onChange, onWiki, editorRef }: { mode: Mode; body: string; onChange?: (body: string) => void; onWiki?: (name: string) => void; editorRef?: RefObject<EditorView | null> }) {
-  return <div className={'editor-body mode-' + mode}>
-    {mode !== 'reading' && <div className="source-pane"><SourceEditor value={body} onChange={onChange} readOnly={!onChange} numbered={mode === 'split'} live={mode === 'live'} editorRef={editorRef} /></div>}
-    {(mode === 'reading' || mode === 'split') && <div className="reading-pane"><Markdown value={body} onWiki={onWiki} /></div>}
+  const host = useRef<HTMLDivElement>(null)
+  const preview = useRef<HTMLDivElement>(null)
+  const localEditor = useRef<EditorView>(null)
+  const editor = editorRef ?? localEditor
+  const deferred = useDeferredValue(body)
+  const [scrollLinked, setScrollLinked] = useState(true)
+  useEffect(() => {
+    const source = host.current?.querySelector<HTMLElement>('.cm-scroller')
+    const reading = preview.current
+    if (mode !== 'split' || !scrollLinked || !source || !reading) return
+    const expected = new WeakMap<HTMLElement, number>()
+    function sync(from: HTMLElement, to: HTMLElement) {
+      const last = expected.get(from)
+      expected.delete(from)
+      if (last !== undefined && Math.abs(from.scrollTop - last) < 2) return
+      const distance = from.scrollHeight - from.clientHeight
+      if (distance <= 0) return
+      const top = (from.scrollTop / distance) * (to.scrollHeight - to.clientHeight)
+      if (Math.abs(to.scrollTop - top) < 2) return
+      expected.set(to, top)
+      to.scrollTop = top
+    }
+    const fromSource = () => sync(source, reading)
+    const fromReading = () => sync(reading, source)
+    source.addEventListener('scroll', fromSource, { passive: true })
+    reading.addEventListener('scroll', fromReading, { passive: true })
+    return () => {
+      source.removeEventListener('scroll', fromSource)
+      reading.removeEventListener('scroll', fromReading)
+    }
+  }, [mode, scrollLinked])
+
+  function toggleTask(offset: number, checked: boolean, expected: string) {
+    const view = editor.current
+    if (!view || view.state.readOnly || view.state.doc.toString() !== expected) return
+    if (/^\[[ xX]\]$/.test(view.state.doc.sliceString(offset, offset + 3))) {
+      view.dispatch({ changes: { from: offset, to: offset + 3, insert: checked ? '[x]' : '[ ]' }, userEvent: 'input' })
+    }
+  }
+
+  return <div className={'editor-body mode-' + mode} ref={host}>
+    {mode === 'split' && <label className="split-scroll-control"><input type="checkbox" checked={scrollLinked} onChange={event => setScrollLinked(event.target.checked)} /> Sync scrolling</label>}
+    <div className="source-pane" hidden={mode === 'reading'}><SourceEditor value={body} onChange={onChange} readOnly={!onChange} numbered={mode === 'split'} live={mode === 'live'} editorRef={editor} /></div>
+    {(mode === 'reading' || mode === 'split') && <div className="reading-pane" ref={preview}><Markdown value={mode === 'split' ? deferred : body} onWiki={onWiki} onTaskToggle={onChange && mode === 'split' ? toggleTask : undefined} /></div>}
   </div>
 }

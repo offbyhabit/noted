@@ -1,8 +1,8 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useDeferredValue, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, FolderClosed, GitFork, Link2, ListTree, Maximize2, Minimize2, Plus, Star, Tag, X } from 'lucide-react'
 import { EditorBody, ModeSwitch, wikiTitles } from './Markdown'
 import { EditorView } from '@codemirror/view'
-import { applyMarkdown, documentHeadings, FormatToolbar } from './editor-tools'
+import { documentHeadings, FormatToolbar } from './editor-tools'
 import type { SyncStatus } from './sync'
 import { SyncIndicator } from './workspace-ui'
 import type { Live, Mode, Note } from './model'
@@ -24,10 +24,11 @@ export function NoteDocument({ note, mode, modeChange, folders, tags, notes, onS
   latest.current = data
   const backlinks = useMemo(() => notes.filter(item => item.id !== note.id && item.data.state !== 'trash' && wikiTitles(item.data.body).some(title => title.toLowerCase() === note.data.title.toLowerCase())), [notes, note.id, note.data.title])
   const headings = useMemo(() => outline ? documentHeadings(data.body) : [], [data.body, outline])
+  const deferredBody = useDeferredValue(data.body)
   const count = useMemo(() => ({
-    words: (data.body.match(/[\p{L}\p{N}]+(?:['’_-][\p{L}\p{N}]+)*/gu) ?? []).length,
-    characters: Array.from(data.body).length,
-  }), [data.body])
+    words: (deferredBody.match(/[\p{L}\p{N}]+(?:['’_-][\p{L}\p{N}]+)*/gu) ?? []).length,
+    characters: Array.from(deferredBody).length,
+  }), [deferredBody])
   const edited = note.updatedAt > 0 ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(note.updatedAt) : ''
   function reveal(index: number) {
     const heading = headings[index]
@@ -57,7 +58,7 @@ export function NoteDocument({ note, mode, modeChange, folders, tags, notes, onS
       </div>
     </div>
     {trashActions}
-    {mode !== 'reading' && <FormatToolbar format={action => { if (editor.current) applyMarkdown(editor.current, action) }} />}
+    {mode !== 'reading' && <FormatToolbar editor={editor} />}
     <div className="document-main">
     <div className="document-scroll" ref={reader}>
       <div className="document-heading">

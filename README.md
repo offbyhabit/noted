@@ -17,7 +17,8 @@ Open <http://localhost:8080>. Create an account, then create a note or import on
 ## Workspace
 
 - Drag notes into notebooks. Drag notebooks onto each other to nest them, or onto All notes to move them back to the top level.
-- Switch between source, split, and reading modes. Use `[[Note Title]]` for wiki links. Notes show backlinks to matching titles.
+- Switch between Live, Source, Split, and Read. Live shows formatted blocks and reveals Markdown where you edit. Split can link scrolling. Use `[[Note Title]]` for wiki links. Notes show backlinks to matching titles.
+- Use the formatting toolbar to insert language-labeled code and Markdown tables. With the cursor in a table, use the table tool to edit cells, change alignment, add or remove rows and columns, or paste spreadsheet cells.
 - A note's menu includes duplication, Markdown export, history, archive, restore, and trash. Open Trash to restore or permanently delete a note.
 - Select a mind-map node to edit its label, change its color, or link a note. Drag between handles to connect nodes. Add a node while one is selected to create a child. Select a node or edge and press Delete to remove it.
 - Open Appearance settings to customize the workspace. Account settings manage sessions, profile, password, and exports.

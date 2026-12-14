@@ -1,5 +1,12 @@
 # Changelog
 
+## M0.1 · Markdown editing and rendering
+
+- Live renders inactive GFM tables and code blocks, shows interactive tasks, and reveals the source as you edit.
+- Source, Split, and Read retain the same Markdown. Source and Split share the Live editing history, including when returning from Read.
+- Added a table grid with alignment, row and column editing, and spreadsheet paste. The formatting toolbar supports language selection, heading levels, inline code, math, and Mermaid.
+- Added local language-specific highlighting, code copying and line numbers, heading links, and shared Markdown rendering for public notes.
+
 ## M0 · Release verification
 
 - Added Go, frontend, browser, container persistence, and security gates for release candidates.
