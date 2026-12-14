@@ -1,0 +1,22 @@
+services:
+  noted:
+    build:
+      context: .
+    image: noted:local
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:-https://noted.offbyhabit.net}
+      ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-false}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${HOST_PORT:-8080}:8080"
+    volumes:
+      - noted_data:/data
+    restart: unless-stopped
+    stop_grace_period: 20s
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  noted_data:

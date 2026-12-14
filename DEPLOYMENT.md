@@ -1,0 +1,76 @@
+# Deploy noted on Silicon
+
+The production hostname is `noted.offbyhabit.net`. Build the image from this directory. In Silicon, choose **Docker image** for a pullable image or **Git + Dockerfile** for a repository connected through the GitHub integration. The included Compose file is for shell deployments.
+
+## Container settings
+
+| Setting | Value |
+| --- | --- |
+| Build context | Directory containing the Dockerfile |
+| Service | One instance of the noted image |
+| Internal port | 8080/TCP |
+| Persistent writable volume | `/data` |
+| Database | `/data/notes.db` |
+| Runtime account | UID and GID `10001:10001` |
+| Restart policy | Unless stopped |
+| Liveness | HTTP GET `/healthz` |
+| Readiness | HTTP GET `/readyz`, 30 s interval, 5 s timeout, 15 s start period, 3 retries |
+| Stop grace period | At least 20 seconds |
+
+Use a named Docker volume or a dedicated directory on a local filesystem. For a bind mount, create the directory with mode `0700` and ownership `10001:10001` first. Leave the container root filesystem read-only where the panel supports it.
+
+| Environment variable | Production value |
+| --- | --- |
+| `PUBLIC_URL` | `https://noted.offbyhabit.net` |
+| `ALLOW_REGISTRATION` | `true` during private account setup, then `false` |
+| `TRUSTED_PROXIES` | Comma-separated CIDRs of the exact upstream reverse proxies, or empty |
+| `DATA_DIR` | `/data` |
+| `PORT` | `8080` |
+| `BIND_ADDRESS` | Compose-only host bind address, default `127.0.0.1` |
+| `HOST_PORT` | Compose-only published port, default `8080` |
+
+For a host-based proxy using the included Compose file:
+
+```sh
+cp .env.example .env
+# Set ALLOW_REGISTRATION=true while initial accounts are being created privately.
+docker compose up -d --build
+curl --fail http://127.0.0.1:8080/readyz
+```
+
+For a proxy in Docker, connect it to a shared private network and route to the noted service on port 8080. In that configuration the host port mapping can be removed. Route `https://noted.offbyhabit.net` to the service and terminate TLS at the proxy. Preserve the public Host and forward the client IP using an overwritten or correctly appended `X-Forwarded-For` header. Trust the smallest possible proxy network. The application derives cookie security and the allowed request origin from `PUBLIC_URL`.
+
+Disable response buffering and caching for `/api/v1/sync/events`. Keep the proxy stream timeout above the application's 20-second heartbeat. Health checks can access port 8080 directly. Arrange DNS and a certificate for the hostname if and when you want public access. After account setup, set `ALLOW_REGISTRATION=false` and recreate the container using the original volume.
+
+## Build for AMD64 and ARM64
+
+For a host-local image use `docker compose build`. For a multi-architecture registry image, use your own registry and an immutable release tag.
+
+```sh
+docker buildx build --platform linux/amd64,linux/arm64 \
+  -t registry.example.net/homelab/noted:1.0.0 --push .
+```
+
+## Back up SQLite
+
+Run these commands on the host with SQLite's CLI installed. Set `data_dir` to the actual local volume mountpoint or bind directory and keep backups off the application volume. Use an account with filesystem access. SQLite's `.backup` API can read a live WAL database safely.
+
+```sh
+data_dir=/path/to/noted-data
+backup_dir=/path/to/noted-backups
+umask 077
+mkdir -p "$backup_dir"
+snapshot="$backup_dir/noted-$(date +%Y%m%d-%H%M%S).db"
+sqlite3 "$data_dir/notes.db" -cmd '.timeout 5000' ".backup '$snapshot'"
+sqlite3 "$snapshot" 'PRAGMA integrity_check;'
+```
+
+Confirm that the result is `ok` and protect the backup as private data.
+
+## Restore
+
+Pause access, then stop the service. Export pending browser changes first. Keep the old volume as a fallback and restore to a new dedicated directory or volume. Run `sqlite3 /path/to/empty-volume/notes.db ".restore '/path/to/backup.db'"` and verify with `PRAGMA integrity_check;`. Set ownership to UID/GID 10001, use directory mode 0700 and file mode 0600, point the service at the restored volume, and start it. On any browser that previously synced against a newer database, clear this site's browser storage before signing in again. Keep exports for any manual recovery needed. A backup may also restore valid sessions or accounts that were later revoked, so keep the service private until you revoke those sessions or accounts again.
+
+## Update
+
+Back up the database before each update. Build or pull the new image, then recreate the service against its original volume. The app applies its numbered SQL migrations during startup. Check `/readyz`, sign in, and open an existing note. For a rollback across a schema migration, stop the service and restore the pre-update backup into a separate volume before starting the old image. Keep the Compose project and volume names consistent across upgrades.

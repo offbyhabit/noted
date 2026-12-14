@@ -1,0 +1,56 @@
+# noted.
+
+noted is a self-hosted notebook for Markdown, linked notes, and interactive mind maps. Install one container with a persistent SQLite volume. Every account has a separate workspace.
+
+## Run locally
+
+Install Go 1.26 or later and Node.js 24 or later. Use a current patched Go release.
+
+```sh
+npm --prefix frontend ci
+npm --prefix frontend run build
+PUBLIC_URL=http://localhost:8080 DATA_DIR=./data ALLOW_REGISTRATION=true go run ./cmd/noted
+```
+
+Open <http://localhost:8080>. Create an account, then create a note or import one or more Markdown files from the notes pane. Use Ctrl/Cmd+K to search and run commands. Ctrl/Cmd+Alt+N starts a new note. To use the Vite development server, run `npm --prefix frontend run dev` and set the Go process's `PUBLIC_URL` to `http://localhost:5173`.
+
+## Workspace
+
+- Drag notes into notebooks. Drag notebooks onto each other to nest them, or onto All notes to move them back to the top level.
+- Switch between source, split, and reading modes. Use `[[Note Title]]` for wiki links. Notes show backlinks to matching titles.
+- A note's menu includes duplication, Markdown export, history, archive, restore, and trash. Open Trash to restore or permanently delete a note.
+- Select a mind-map node to edit its label, change its color, or link a note. Drag between handles to connect nodes. Add a node while one is selected to create a child. Select a node or edge and press Delete to remove it.
+- Open Appearance settings to customize the workspace. Account settings manage sessions, profile, password, and exports.
+
+## Synchronization
+
+An open, authenticated workspace continues to edit while offline. Changes commit to the browser's account-specific IndexedDB cache before they are sent to the server. A fresh page load requires an online session check. On reconnect, the browser pushes its pending mutations and incrementally pulls records by server sequence. SSE signals when a new pull is needed. Retries reuse mutation IDs and use exponential backoff.
+
+The server compares revision numbers. When both devices edit the same record, the sync indicator opens a comparison and lets you keep the server version, apply the local version, or save a separate copy where supported. Concurrent Markdown changes require an explicit decision. If a linked item was deleted elsewhere, edit the local change to remove the missing association and retry. Export the local cache if you need to keep a manual copy.
+
+## Tests
+
+```sh
+go test ./...
+go test -race ./...
+go vet ./...
+go install golang.org/x/vuln/cmd/govulncheck@latest
+"$(go env GOPATH)/bin/govulncheck" ./...
+npm --prefix frontend run check
+npm --prefix frontend test
+npm --prefix frontend run build
+cd frontend
+npx playwright install chromium
+npm run e2e
+```
+
+The REST OpenAPI definition is served at `/api/v1/openapi.yaml`. See [deployment](DEPLOYMENT.md) for Silicon WebUI, reverse proxy, and backup instructions and [security](SECURITY.md) for the storage and account model.
+
+With a local Docker image built, run `bash tests/container-persistence.sh noted:local` to verify that a session and note survive container replacement using a disposable named volume.
+
+## Limits
+
+- Deploy one application process per local SQLite volume. Browser accounts are independent, with individual workspaces and no shared notebooks.
+- Search indexes active notes. Archive and Trash remain accessible through their own views.
+- Transient draft state and pending edits are local to a browser profile. Access to a fresh offline tab requires reconnecting to validate the session. Browser storage deletion clears pending changes.
+- Account export is JSON. Markdown export retains the original text. Mind maps export JSON and PNG.

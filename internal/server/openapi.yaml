@@ -1,0 +1,2543 @@
+openapi: 3.1.0
+info:
+  title: noted API
+  version: 1.0.0
+  description: Same-origin REST API. Times are Unix milliseconds. Record IDs are client-generated UUIDv4 values
+    except for the appearance singleton. Base revision zero creates a record. Server revisions advance transactionally.
+servers:
+  - url: /api/v1
+components:
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: &id001
+          type: string
+      required:
+        - error
+    User:
+      type: object
+      properties:
+        id: &id002
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        name: *id001
+        createdAt: &id003
+          type: integer
+          minimum: 0
+      required:
+        - id
+        - email
+        - name
+        - createdAt
+    Session:
+      type: object
+      properties:
+        id: *id002
+        label: *id001
+        createdAt: *id003
+        expiresAt: *id003
+        current: &id004
+          type: boolean
+      required:
+        - id
+        - label
+        - createdAt
+        - expiresAt
+        - current
+    Note:
+      type: object
+      properties:
+        title: *id001
+        body: *id001
+        folderId: *id001
+        tagIds:
+          type: array
+          items: *id002
+        favorite: *id004
+        state:
+          type: string
+          enum:
+            - active
+            - archived
+            - trash
+    Folder:
+      type: object
+      properties:
+        name: *id001
+        parentId: *id001
+      required:
+        - name
+    Tag:
+      type: object
+      properties:
+        name: *id001
+      required:
+        - name
+    MapNode:
+      type: object
+      properties:
+        id: *id002
+        label: *id001
+        color:
+          type: string
+          enum:
+            - mint
+            - blue
+            - sand
+            - rose
+            - slate
+        noteId: *id001
+        x:
+          type: number
+        y:
+          type: number
+      required:
+        - id
+        - label
+        - color
+        - x
+        - y
+    MapEdge:
+      type: object
+      properties:
+        id: *id002
+        source: *id002
+        target: *id002
+      required:
+        - id
+        - source
+        - target
+    MindMap:
+      type: object
+      properties:
+        title: *id001
+        nodes:
+          type: array
+          items:
+            $ref: '#/components/schemas/MapNode'
+        edges:
+          type: array
+          items:
+            $ref: '#/components/schemas/MapEdge'
+    Appearance:
+      type: object
+      properties:
+        theme:
+          type: string
+          enum:
+            - light
+            - dark
+            - system
+        accent:
+          type: string
+          enum:
+            - fern
+            - ocean
+            - clay
+            - slate
+            - plum
+        sidebar:
+          type: string
+          enum:
+            - tinted
+            - neutral
+            - accent
+        font:
+          type: string
+          enum:
+            - sans
+            - serif
+            - mono
+        fontSize:
+          type: integer
+          minimum: 13
+          maximum: 25
+        lineHeight:
+          type: number
+          minimum: 1.3
+          maximum: 2.2
+        width:
+          type: integer
+          minimum: 480
+          maximum: 1080
+        density:
+          type: string
+          enum:
+            - comfortable
+            - compact
+        radius:
+          type: integer
+          minimum: 0
+          maximum: 24
+        code:
+          type: string
+          enum:
+            - forest
+            - graphite
+            - paper
+        canvas:
+          type: string
+          enum:
+            - dots
+            - lines
+            - plain
+        motion:
+          type: string
+          enum:
+            - system
+            - reduced
+            - full
+      required:
+        - theme
+        - accent
+        - sidebar
+        - font
+        - fontSize
+        - lineHeight
+        - width
+        - density
+        - radius
+        - code
+        - canvas
+        - motion
+    RecordData:
+      anyOf:
+        - $ref: '#/components/schemas/Note'
+        - $ref: '#/components/schemas/Folder'
+        - $ref: '#/components/schemas/Tag'
+        - $ref: '#/components/schemas/MindMap'
+        - $ref: '#/components/schemas/Appearance'
+    Record:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum:
+            - notes
+            - folders
+            - tags
+            - mindmaps
+            - settings
+        id: *id001
+        revision: *id003
+        updatedAt: *id003
+        deleted: *id004
+        data:
+          $ref: '#/components/schemas/RecordData'
+      required:
+        - kind
+        - id
+        - revision
+        - updatedAt
+    Mutation:
+      type: object
+      properties:
+        id: *id002
+        kind:
+          type: string
+          enum:
+            - notes
+            - folders
+            - tags
+            - mindmaps
+            - settings
+        recordId: *id001
+        base: *id003
+        delete: *id004
+        data:
+          $ref: '#/components/schemas/RecordData'
+      required:
+        - id
+        - kind
+        - recordId
+        - base
+    SyncResult:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+            - applied
+            - conflict
+        record:
+          $ref: '#/components/schemas/Record'
+      required:
+        - status
+        - record
+    Feed:
+      type: object
+      properties:
+        changes:
+          type: array
+          items:
+            type: object
+            properties:
+              sequence: *id003
+              record:
+                $ref: '#/components/schemas/Record'
+            required:
+              - sequence
+              - record
+        cursor: *id003
+        more: *id004
+      required:
+        - changes
+        - cursor
+        - more
+  securitySchemes:
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-noted
+    DevelopmentCookie:
+      type: apiKey
+      in: cookie
+      name: noted_dev
+    SameOriginRequest:
+      type: apiKey
+      in: header
+      name: X-Noted-Request
+      description: Send the value 1. Browsers must use the configured origin.
+paths:
+  /auth/config:
+    get:
+      summary: Get registration policy
+      security: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  registration: *id004
+                required:
+                  - registration
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/session:
+    get:
+      summary: Get the current profile or null
+      security: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/User'
+                  - type: 'null'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/register:
+    post:
+      summary: Create an account and issue a cookie
+      security:
+        - SameOriginRequest: []
+      responses:
+        '201':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email: *id001
+                password: &id005
+                  type: string
+                  format: password
+                name: *id001
+              required:
+                - email
+                - password
+                - name
+  /auth/login:
+    post:
+      summary: Validate credentials and rotate the session
+      security:
+        - SameOriginRequest: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email: *id001
+                password: *id005
+              required:
+                - email
+                - password
+  /auth/logout:
+    post:
+      summary: Revoke the current session
+      security:
+        - SessionCookie: []
+          SameOriginRequest: []
+        - DevelopmentCookie: []
+          SameOriginRequest: []
+      responses:
+        '204':
+          description: Successful response
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+  /auth/me:
+    get:
+      summary: Get the authenticated user
+      security:
+        - SessionCookie: []
+        - DevelopmentCookie: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+  /account:
+    patch:
+      summary: Update the display name
+      security:
+        - SessionCookie: []
+          SameOriginRequest: []
+        - DevelopmentCookie: []
+          SameOriginRequest: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: *id001
+              required:
+                - name
+    delete:
+      summary: Delete the account and its data
+      security:
+        - SessionCookie: []
+          SameOriginRequest: []
+        - DevelopmentCookie: []
+          SameOriginRequest: []
+      responses:
+        '204':
+          description: Successful response
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password: *id001
+              required:
+                - password
+  /account/password:
+    post:
+      summary: Change password and revoke other sessions
+      security:
+        - SessionCookie: []
+          SameOriginRequest: []
+        - DevelopmentCookie: []
+          SameOriginRequest: []
+      responses:
+        '204':
+          description: Successful response
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                current: *id001
+                password: *id001
+              required:
+                - current
+                - password
+  /account/export:
+    get:
+      summary: Export profile, data, and note revisions
+      security:
+        - SessionCookie: []
+        - DevelopmentCookie: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  profile:
+                    $ref: '#/components/schemas/User'
+                  notes:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Record'
+                  folders:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Record'
+                  tags:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Record'
+                  mindmaps:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Record'
+                  settings:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Record'
+                  revisions:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Record'
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+  /sessions:
+    get:
+      summary: List all active sessions for this account
+      security:
+        - SessionCookie: []
+        - DevelopmentCookie: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Session'
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+    delete:
+      summary: Revoke all sessions including this session
+      security:
+        - SessionCookie: []
+          SameOriginRequest: []
+        - DevelopmentCookie: []
+          SameOriginRequest: []
+      responses:
+        '204':
+          description: Successful response
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+  /sessions/{id}:
+    delete:
+      summary: Revoke a session by ID
+      security:
+        - SessionCookie: []
+          SameOriginRequest: []
+        - DevelopmentCookie: []
+          SameOriginRequest: []
+      responses:
+        '204':
+          description: Successful response
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - &id006
+          name: id
+          in: path
+          required: true
+          schema: *id002
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+  /notes/{id}/revisions:
+    get:
+      summary: Read note revisions newest first
+      security:
+        - SessionCookie: []
+        - DevelopmentCookie: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Record'
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - *id006
+        - &id007
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: before
+          in: query
+          required: false
+          schema: *id003
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+  /search:
+    get:
+      summary: Search active note titles and Markdown with SQLite FTS5
+      security:
+        - SessionCookie: []
+        - DevelopmentCookie: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Record'
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: *id001
+        - *id007
+        - name: offset
+          in: query
+          required: false
+          schema: *id003
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+  /notes:
+    get:
+      summary: List notes
+      security:
+        - SessionCookie: []
+        - DevelopmentCookie: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  records:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Record'
+                  next: *id001
+                required:
+                  - records
+                  - next
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - *id007
+        - name: after
+          in: query
+          required: false
+          schema: *id001
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+  /notes/{id}:
+    get:
+      summary: Read a record
+      security:
+        - SessionCookie: []
+        - DevelopmentCookie: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - &id008
+          name: id
+          in: path
+          required: true
+          schema: *id002
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+    put:
+      summary: Create or replace a record using its base revision
+      security:
+        - SessionCookie: []
+          SameOriginRequest: []
+        - DevelopmentCookie: []
+          SameOriginRequest: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '201':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '409':
+          description: Revision conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncResult'
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - *id008
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                base: *id003
+                data:
+                  $ref: '#/components/schemas/Note'
+              required:
+                - base
+                - data
+    delete:
+      summary: Delete a record and publish a tombstone
+      security:
+        - SessionCookie: []
+          SameOriginRequest: []
+        - DevelopmentCookie: []
+          SameOriginRequest: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '409':
+          description: Revision conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncResult'
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - *id008
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                base: *id003
+              required:
+                - base
+  /folders:
+    get:
+      summary: List folders
+      security:
+        - SessionCookie: []
+        - DevelopmentCookie: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  records:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Record'
+                  next: *id001
+                required:
+                  - records
+                  - next
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - *id007
+        - name: after
+          in: query
+          required: false
+          schema: *id001
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+  /folders/{id}:
+    get:
+      summary: Read a record
+      security:
+        - SessionCookie: []
+        - DevelopmentCookie: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - &id009
+          name: id
+          in: path
+          required: true
+          schema: *id002
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+    put:
+      summary: Create or replace a record using its base revision
+      security:
+        - SessionCookie: []
+          SameOriginRequest: []
+        - DevelopmentCookie: []
+          SameOriginRequest: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '201':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '409':
+          description: Revision conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncResult'
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - *id009
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                base: *id003
+                data:
+                  $ref: '#/components/schemas/Folder'
+              required:
+                - base
+                - data
+    delete:
+      summary: Delete a record and publish a tombstone
+      security:
+        - SessionCookie: []
+          SameOriginRequest: []
+        - DevelopmentCookie: []
+          SameOriginRequest: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '409':
+          description: Revision conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncResult'
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - *id009
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                base: *id003
+              required:
+                - base
+  /tags:
+    get:
+      summary: List tags
+      security:
+        - SessionCookie: []
+        - DevelopmentCookie: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  records:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Record'
+                  next: *id001
+                required:
+                  - records
+                  - next
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - *id007
+        - name: after
+          in: query
+          required: false
+          schema: *id001
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+  /tags/{id}:
+    get:
+      summary: Read a record
+      security:
+        - SessionCookie: []
+        - DevelopmentCookie: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - &id010
+          name: id
+          in: path
+          required: true
+          schema: *id002
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+    put:
+      summary: Create or replace a record using its base revision
+      security:
+        - SessionCookie: []
+          SameOriginRequest: []
+        - DevelopmentCookie: []
+          SameOriginRequest: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '201':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '409':
+          description: Revision conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncResult'
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - *id010
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                base: *id003
+                data:
+                  $ref: '#/components/schemas/Tag'
+              required:
+                - base
+                - data
+    delete:
+      summary: Delete a record and publish a tombstone
+      security:
+        - SessionCookie: []
+          SameOriginRequest: []
+        - DevelopmentCookie: []
+          SameOriginRequest: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '409':
+          description: Revision conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncResult'
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - *id010
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                base: *id003
+              required:
+                - base
+  /mindmaps:
+    get:
+      summary: List mindmaps
+      security:
+        - SessionCookie: []
+        - DevelopmentCookie: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  records:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Record'
+                  next: *id001
+                required:
+                  - records
+                  - next
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - *id007
+        - name: after
+          in: query
+          required: false
+          schema: *id001
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+  /mindmaps/{id}:
+    get:
+      summary: Read a record
+      security:
+        - SessionCookie: []
+        - DevelopmentCookie: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - &id011
+          name: id
+          in: path
+          required: true
+          schema: *id002
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+    put:
+      summary: Create or replace a record using its base revision
+      security:
+        - SessionCookie: []
+          SameOriginRequest: []
+        - DevelopmentCookie: []
+          SameOriginRequest: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '201':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '409':
+          description: Revision conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncResult'
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - *id011
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                base: *id003
+                data:
+                  $ref: '#/components/schemas/MindMap'
+              required:
+                - base
+                - data
+    delete:
+      summary: Delete a record and publish a tombstone
+      security:
+        - SessionCookie: []
+          SameOriginRequest: []
+        - DevelopmentCookie: []
+          SameOriginRequest: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '409':
+          description: Revision conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncResult'
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - *id011
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                base: *id003
+              required:
+                - base
+  /settings:
+    get:
+      summary: List settings
+      security:
+        - SessionCookie: []
+        - DevelopmentCookie: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  records:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Record'
+                  next: *id001
+                required:
+                  - records
+                  - next
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - *id007
+        - name: after
+          in: query
+          required: false
+          schema: *id001
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+  /settings/{id}:
+    get:
+      summary: Read a record
+      security:
+        - SessionCookie: []
+        - DevelopmentCookie: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - &id012
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            const: appearance
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+    put:
+      summary: Create or replace a record using its base revision
+      security:
+        - SessionCookie: []
+          SameOriginRequest: []
+        - DevelopmentCookie: []
+          SameOriginRequest: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '201':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Record'
+        '409':
+          description: Revision conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncResult'
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - *id012
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                base: *id003
+                data:
+                  $ref: '#/components/schemas/Appearance'
+              required:
+                - base
+                - data
+  /sync:
+    get:
+      summary: Pull up to 25 changes after the acknowledged cursor
+      security:
+        - SessionCookie: []
+        - DevelopmentCookie: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Feed'
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      description: Start at cursor zero. Persist changes and the returned cursor together. Request another
+        page when more is true.
+      parameters:
+        - name: device
+          in: query
+          required: true
+          schema: *id002
+        - name: cursor
+          in: query
+          required: true
+          schema: *id003
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+    post:
+      summary: Apply or replay one device mutation
+      security:
+        - SessionCookie: []
+          SameOriginRequest: []
+        - DevelopmentCookie: []
+          SameOriginRequest: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncResult'
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      description: The server remembers the outcome for the account, device, and mutation ID. Reusing a mutation
+        ID with a different payload is invalid. A conflict response contains the current server record and
+        does not overwrite it.
+      parameters:
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device: *id002
+                mutation:
+                  $ref: '#/components/schemas/Mutation'
+              required:
+                - device
+                - mutation
+  /sync/events:
+    get:
+      summary: Subscribe to account change notifications
+      security:
+        - SessionCookie: []
+        - DevelopmentCookie: []
+      responses:
+        '200':
+          description: Change events advertise available updates. Pull from /sync to retrieve data.
+          content:
+            text/event-stream:
+              schema: *id001
+        '401':
+          description: Request failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002

@@ -1,0 +1,116 @@
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+
+	"github.com/go-chi/chi/v5"
+	"noted/internal/middleware"
+	"noted/internal/notes"
+	"noted/internal/search"
+	"noted/internal/sessions"
+	"noted/internal/storage"
+	syncengine "noted/internal/sync"
+)
+
+func limit(r *http.Request) int {
+	n, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if n < 1 {
+		return 25
+	}
+	return min(n, 100)
+}
+func (s *Server) list(kind string) action {
+	return func(w http.ResponseWriter, r *http.Request, i sessions.Identity) {
+		size := limit(r)
+		records, err := s.store.List(r.Context(), i.User.ID, kind, r.URL.Query().Get("after"), size+1)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		next := ""
+		if len(records) > size {
+			records = records[:size]
+			next = records[size-1].ID
+		}
+		middleware.JSON(w, 200, map[string]any{"records": records, "next": next})
+	}
+}
+func (s *Server) get(kind string) action {
+	return func(w http.ResponseWriter, r *http.Request, i sessions.Identity) {
+		record, err := s.store.Get(r.Context(), s.store.DB, i.User.ID, kind, chi.URLParam(r, "id"))
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		if record.Deleted {
+			middleware.Error(w, 404, "The item was deleted.")
+			return
+		}
+		middleware.JSON(w, 200, record)
+	}
+}
+func (s *Server) write(kind string, remove bool) action {
+	return func(w http.ResponseWriter, r *http.Request, i sessions.Identity) {
+		var input struct {
+			Base int64           `json:"base"`
+			Data json.RawMessage `json:"data"`
+		}
+		if !middleware.Decode(w, r, &input) {
+			return
+		}
+		if input.Base < 0 || (remove && len(input.Data) > 0) {
+			s.fail(w, storage.ErrInvalid)
+			return
+		}
+		tx, err := s.store.DB.BeginTx(r.Context(), nil)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		defer tx.Rollback()
+		result, conflict, err := s.store.Apply(r.Context(), tx, i.User.ID, storage.Mutation{Kind: kind, RecordID: chi.URLParam(r, "id"), Base: input.Base, Delete: remove, Data: input.Data})
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		if conflict {
+			middleware.JSON(w, 409, syncengine.Result{Status: "conflict", Record: result})
+			return
+		}
+		if err = tx.Commit(); err != nil {
+			s.fail(w, err)
+			return
+		}
+		s.engine.Notify(i.User.ID)
+		status := 200
+		if input.Base == 0 {
+			status = 201
+		}
+		middleware.JSON(w, status, result)
+	}
+}
+func (s *Server) revisions(w http.ResponseWriter, r *http.Request, i sessions.Identity) {
+	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
+	result, err := notes.Revisions(r.Context(), s.store.DB, i.User.ID, chi.URLParam(r, "id"), before, limit(r))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	middleware.JSON(w, 200, result)
+}
+func (s *Server) search(w http.ResponseWriter, r *http.Request, i sessions.Identity) {
+	query := r.URL.Query().Get("q")
+	if len(query) > 400 {
+		s.fail(w, storage.ErrInvalid)
+		return
+	}
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	records, err := search.Notes(r.Context(), s.store.DB, i.User.ID, query, limit(r), max(offset, 0))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	middleware.JSON(w, 200, records)
+}
