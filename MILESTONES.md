@@ -4,7 +4,7 @@ Resume at the first milestone without a verified production deployment. Apply th
 
 ## M0 · Repository audit and automated deployment
 
-**In progress.** The repository started clean at [`4a7f06d`](https://github.com/offbyhabit/noted/commit/4a7f06d3e6b367b24d77542c355ead48d47cebce), the existing [healthy Silicon deployment](https://offbyhabit.net/deployments/5cce58f3-c3a0-4521-9a53-646fe50b9678). The public database readiness endpoint responded successfully. GitHub Actions had no existing workflows.
+**Deployed and verified.** The repository started clean at [`4a7f06d`](https://github.com/offbyhabit/noted/commit/4a7f06d3e6b367b24d77542c355ead48d47cebce), the existing [healthy Silicon deployment](https://offbyhabit.net/deployments/5cce58f3-c3a0-4521-9a53-646fe50b9678). Before M0, GitHub Actions had no workflows.
 
 - Baseline Go tests, race detector, vet, and govulncheck passed. TypeScript, four frontend unit tests, npm audit, the frontend build, and nine Playwright tests passed. Vite reports pre-existing large chunks for Markdown and mind map layout.
 - Added candidate test and security gates, digest-pinned container base images, a health-aware container persistence test, and a local operator command for provisioning the isolated release smoke account.
@@ -12,7 +12,11 @@ Resume at the first milestone without a verified production deployment. Apply th
 - Tested the operator command and authenticated smoke workflow against an isolated local application with registration closed. The Go tests, race detector, vet, and govulncheck passed again with the command added.
 - The initial Alpine runtime scan flagged high-severity BusyBox and OpenSSL findings. The correction uses the static Go binary in a minimal runtime image. Its built-in health command retains the database readiness check.
 - The first successful image scan coincided with a browser test timing failure. The guest received link revocation before the owner received the replacement link. The test now waits for the owner's confirmation and still verifies revocation and the replacement URL.
-- Candidate CI, immutable release SHA, production rollout, and post-deployment results are pending.
+- The final application release [`3f25aa9631572cfc7bda5cabd314b3c7dd76a4bf`](https://github.com/offbyhabit/noted/commit/3f25aa9631572cfc7bda5cabd314b3c7dd76a4bf) passed [GitHub Actions](https://github.com/offbyhabit/noted/actions/runs/49406475904), including nine Playwright scenarios, secret scanning, Docker Compose validation, the container persistence check, and the high and critical image scan. The AMD64 image ran in tests. The ARM64 image built successfully.
+- A fresh production SQLite backup passed integrity and foreign-key checks after an isolated restore. An isolated rollback rehearsal preserved a session and note when replacing the new runtime image with the previous production image.
+- The `main` push triggered the [Silicon deployment](https://offbyhabit.net/deployments/03c21a65-0117-4949-bb9e-32865d9d4ca0), which reached Healthy. The running container reported the exact verified SHA. The public landing page and readiness probe passed.
+- The public proxy accepted the authenticated release smoke after the client identified itself explicitly. Production registration stayed closed. The dedicated account signed in, wrote and read a Markdown fixture through sync, confirmed the note was private, removed it, and signed out.
+- Candidate promotion is an operator step that checks GitHub Actions before pushing to `main`. Silicon performs the rollout automatically.
 
 ## Later milestones
 

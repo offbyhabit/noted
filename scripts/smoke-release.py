@@ -23,7 +23,11 @@ def smoke(origin, email, password):
 
     def request(method, path, expected=200, payload=None):
         data = None if payload is None else json.dumps(payload).encode("utf-8")
-        headers = {"Origin": origin, "X-Noted-Request": "1"}
+        headers = {
+            "Origin": origin,
+            "User-Agent": "noted-release-smoke/1.0",
+            "X-Noted-Request": "1",
+        }
         if data is not None:
             headers["Content-Type"] = "application/json"
         req = urllib.request.Request(origin + path, data, headers, method=method)

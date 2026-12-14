@@ -87,7 +87,7 @@ python3 scripts/smoke-release.py https://noted.offbyhabit.net \
   release-smoke@example.test < "$smoke_password_file"
 ```
 
-The script checks liveness, database readiness, anonymous access denial, authenticated session identity, a synced Markdown fixture, private share state, fixture removal, and session revocation. It writes only to the smoke account. Deletion retains the ordinary sync metadata so the account's cursors remain valid.
+The script checks liveness, database readiness, anonymous access denial, authenticated session identity, a synced Markdown fixture, private share state, fixture removal, and session revocation. It identifies its requests as `noted-release-smoke/1.0` and writes only to the smoke account. Deletion retains the ordinary sync metadata so the account's cursors remain valid.
 
 ### Compatible rollback
 
