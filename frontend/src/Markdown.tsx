@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { EditorState, Compartment, Transaction } from '@codemirror/state'
 import { EditorView, highlightActiveLine, keymap, lineNumbers, placeholder } from '@codemirror/view'
 import { history, historyKeymap, defaultKeymap } from '@codemirror/commands'
@@ -93,8 +93,17 @@ export function EditorBody({ mode, body, onChange, onWiki, editorRef }: { mode: 
   const preview = useRef<HTMLDivElement>(null)
   const localEditor = useRef<EditorView>(null)
   const editor = editorRef ?? localEditor
-  const deferred = useDeferredValue(body)
+  const wikiHandler = useRef(onWiki)
+  wikiHandler.current = onWiki
+  const openWiki = useCallback((name: string) => wikiHandler.current?.(name), [])
   const [scrollLinked, setScrollLinked] = useState(true)
+  const [splitSource, setSplitSource] = useState(body)
+  useEffect(() => {
+    if (mode !== 'split') return
+    const timer = window.setTimeout(() => setSplitSource(body), body.length > 40_000 ? 240 : 80)
+    return () => window.clearTimeout(timer)
+  }, [body, mode])
+
   useEffect(() => {
     const source = host.current?.querySelector<HTMLElement>('.cm-scroller')
     const reading = preview.current
@@ -121,17 +130,17 @@ export function EditorBody({ mode, body, onChange, onWiki, editorRef }: { mode: 
     }
   }, [mode, scrollLinked])
 
-  function toggleTask(offset: number, checked: boolean, expected: string) {
+  const toggleTask = useCallback((offset: number, checked: boolean, expected: string) => {
     const view = editor.current
     if (!view || view.state.readOnly || view.state.doc.toString() !== expected) return
     if (/^\[[ xX]\]$/.test(view.state.doc.sliceString(offset, offset + 3))) {
       view.dispatch({ changes: { from: offset, to: offset + 3, insert: checked ? '[x]' : '[ ]' }, userEvent: 'input' })
     }
-  }
+  }, [editor])
 
   return <div className={'editor-body mode-' + mode} ref={host}>
     {mode === 'split' && <label className="split-scroll-control"><input type="checkbox" checked={scrollLinked} onChange={event => setScrollLinked(event.target.checked)} /> Sync scrolling</label>}
     <div className="source-pane" hidden={mode === 'reading'}><SourceEditor value={body} onChange={onChange} readOnly={!onChange} numbered={mode === 'split'} live={mode === 'live'} editorRef={editor} /></div>
-    {(mode === 'reading' || mode === 'split') && <div className="reading-pane" ref={preview}><Markdown value={mode === 'split' ? deferred : body} onWiki={onWiki} onTaskToggle={onChange && mode === 'split' ? toggleTask : undefined} /></div>}
+    {(mode === 'reading' || mode === 'split') && <div className="reading-pane" ref={preview}><Markdown value={mode === 'split' ? splitSource : body} onWiki={onWiki ? openWiki : undefined} onTaskToggle={onChange && mode === 'split' ? toggleTask : undefined} /></div>}
   </div>
 }

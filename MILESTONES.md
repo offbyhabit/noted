@@ -27,6 +27,7 @@ Resume at the first milestone without a verified production deployment. Apply th
 - CodeMirror maintains Markdown as source across every mode. Live uses syntax tree widgets, Split has optional linked scrolling, and Read preserves the editable session's history. Table controls modify the underlying Markdown in an undoable transaction. Nested tables remain readable and editable in Source and Split.
 - The browser fixtures cover 18 grammars, GFM alignment and escapes, spreadsheet paste, table undo and redo, persistence, toolbar operations, editable tasks, public rendering, and blocked script links. Existing synchronization and account tests continue to run.
 - Inspected desktop dark and 390px light previews at native viewport size and verified linked scrolling. The initial Markdown JS artifact decreased from 1,227 kB to about 1,082 kB before gzip. Several grammars and diagram engines remain large lazy chunks.
+- In one local Chromium comparison on a Core i5-9400F, input plus two animation frames on a 126,290-byte Split-mode note fell from 247 ms median and 311 ms p95 to 25 ms median and 34 ms p95 across 20 insertions. The preview waits briefly for a pause before reparsing, and every insertion was verified in the saved Markdown.
 - Live renders top-level tables and fences away from the cursor. It keeps the Markdown source available for deeply nested or oversized blocks. Code above the syntax highlighting budget remains copyable as plain text.
 - Candidate CI, release SHA, and production browser verification are pending.
 
