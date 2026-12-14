@@ -23,6 +23,29 @@ func env(key, fallback string) string {
 	}
 	return fallback
 }
+
+func checkReadiness(port string) error {
+	if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+		return errors.New("invalid readiness port")
+	}
+	client := &http.Client{
+		Timeout:   3 * time.Second,
+		Transport: &http.Transport{},
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	response, err := client.Get("http://127.0.0.1:" + port + "/readyz")
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return errors.New("database readiness check failed")
+	}
+	return nil
+}
+
 func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -70,6 +93,8 @@ func main() {
 	switch {
 	case len(os.Args) == 1:
 		err = run(log)
+	case os.Args[1] == "ready" && len(os.Args) == 2:
+		err = checkReadiness(env("PORT", "8080"))
 	case os.Args[1] == "create-user":
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()

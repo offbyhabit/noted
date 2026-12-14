@@ -14,10 +14,12 @@ The production hostname is `noted.offbyhabit.net`. Build the image from this dir
 | Runtime account | UID and GID `10001:10001` |
 | Restart policy | Unless stopped |
 | Liveness | HTTP GET `/healthz` |
-| Readiness | HTTP GET `/readyz`, 30 s interval, 5 s timeout, 15 s start period, 3 retries |
+| Readiness | `/usr/local/bin/noted ready` checks HTTP GET `/readyz` on loopback, 30 s interval, 5 s timeout, 15 s start period, 3 retries |
 | Stop grace period | At least 20 seconds |
 
 Use a named Docker volume or a dedicated directory on a local filesystem. For a bind mount, create the directory with mode `0700` and ownership `10001:10001` first. Leave the container root filesystem read-only where the panel supports it.
+
+The runtime image contains the static noted binary and trust roots. Use `docker logs`, `docker inspect`, `docker exec <container> /usr/local/bin/noted ready`, and host HTTP probes for diagnostics.
 
 | Environment variable | Production value |
 | --- | --- |

@@ -21,12 +21,13 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags=
 FROM --platform=$BUILDPLATFORM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS runtime-layout
 RUN addgroup -S -g 10001 noted && adduser -S -D -H -u 10001 -G noted noted \
     && mkdir /data && chown 10001:10001 /data && chmod 0700 /data
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM scratch
 COPY --from=runtime-layout /etc/passwd /etc/group /etc/
+COPY --from=runtime-layout /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=runtime-layout --chown=10001:10001 --chmod=0700 /data /data
 COPY --from=build /out/noted /usr/local/bin/noted
 USER 10001:10001
 ENV DATA_DIR=/data PORT=8080
 EXPOSE 8080
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 CMD wget -q -O /dev/null http://127.0.0.1:${PORT}/readyz || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 CMD ["/usr/local/bin/noted", "ready"]
 ENTRYPOINT ["/usr/local/bin/noted"]
