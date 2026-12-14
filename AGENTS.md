@@ -17,7 +17,8 @@
 ## Publishing
 
 - After verifying a completed change, commit its files and push to `offbyhabit/noted` on `main` before reporting completion, unless the user asks to keep the work local.
-- Keep local databases, credentials, environment files, and browser captures out of commits. Verify that GitHub has the published commit so Silicon can build it.
+- Keep local databases, credentials, environment files, and browser captures out of commits.
+- Silicon automatically builds and deploys verified pushes to `main`. Confirm the exact commit reaches Healthy in Silicon and check `/readyz` at `https://noted.offbyhabit.net/`.
 
 ## Checks
 
