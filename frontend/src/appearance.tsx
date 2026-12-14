@@ -3,7 +3,7 @@ import { Check, FileText, History, Network, RotateCcw, Star } from 'lucide-react
 import { defaults, type Appearance } from './model'
 import { Markdown } from './Markdown'
 
-const presets: { name: string; appearance: Appearance; paint: Palette }[] = [
+export const appearancePresets: { name: string; appearance: Appearance; paint: Palette }[] = [
   { name: 'Soft light', appearance: { ...defaults, theme: 'light' }, paint: {} },
   { name: 'Graphite', appearance: { ...defaults, theme: 'dark' }, paint: {} },
   { name: 'Pure dark', appearance: { ...defaults, theme: 'dark' }, paint: { background: '#101012', sidebar: '#121214' } },
@@ -12,8 +12,8 @@ const presets: { name: string; appearance: Appearance; paint: Palette }[] = [
 ]
 type Scheme = 'light' | 'dark'
 const colors = [
-  ['background', 'Application background', '#f7f7f8', '#18191b'],
-  ['sidebar', 'Sidebar background', '#f7f7f8', '#141517'],
+  ['background', 'Application background', '#f1f2f4', '#101113'],
+  ['sidebar', 'Sidebar background', '#f6f7f9', '#18191c'],
   ['accent', 'Custom accent', '#4263eb', '#7194f5'],
   ['blue', 'Blue icon background', '#e8edff', '#293753'],
   ['amber', 'Amber icon background', '#f9eed8', '#443824'],
@@ -88,7 +88,12 @@ export function Surface({ appearance, local = defaultLocalAppearance, children, 
     ...variables,
   } as CSSProperties
   const custom = style as Record<string, string | number>
-  if (palette.background) { custom['--page'] = palette.background; custom['--collection'] = palette.background; custom['--muted'] = secondary[scheme] }
+  if (palette.background) {
+    custom['--page'] = palette.background
+    custom['--collection'] = palette.background
+    custom['--map-paper'] = palette.background
+    custom['--muted'] = secondary[scheme]
+  }
   if (palette.sidebar) { custom['--sidebar'] = palette.sidebar; custom['--muted'] = secondary[scheme] }
   if (palette.accent) {
     custom['--accent'] = palette.accent
@@ -105,7 +110,7 @@ export function Surface({ appearance, local = defaultLocalAppearance, children, 
   return <div className={'theme ' + className} data-theme={appearance.theme} data-scheme={scheme} data-accent={appearance.accent} data-sidebar={appearance.sidebar} data-density={appearance.density} data-code={appearance.code} data-motion={appearance.motion} style={style}>{children}</div>
 }
 const sample = 'Use short-lived access tokens and rotate secrets before each release.\n\n> Document the rollback before changing production.\n\n- [x] Verify readiness checks\n- [ ] Record the deployed image tag\n\n```sh\ncurl --fail https://example.net/readyz\n```'
-function AppearanceSample({ value, local }: { value: Appearance; local: LocalAppearance }) {
+export function AppearanceSample({ value, local }: { value: Appearance; local: LocalAppearance }) {
   return <Surface appearance={value} local={local} className="appearance-sample">
     <div className="appearance-sample-bar"><FileText size={16} /> Document preview
       <div className="preview-nav-colors"><span className="nav-icon" data-tone="blue"><FileText size={12} /></span><span className="nav-icon" data-tone="amber"><Star size={12} /></span><span className="nav-icon" data-tone="teal"><History size={12} /></span><span className="nav-icon" data-tone="lavender"><Network size={12} /></span></div>
@@ -147,7 +152,7 @@ export function AppearanceSettings({ value, local, save, saveLocal }: {
     setError(error)
     if (!error) saveLocal({ ...local, [scheme]: { ...local[scheme], [key]: color } })
   }
-  function applyPreset(preset: typeof presets[number]) {
+  function applyPreset(preset: typeof appearancePresets[number]) {
     const target = preset.appearance.theme === 'dark' ? 'dark' : 'light'
     setError('')
     setDraft(null)
@@ -161,7 +166,7 @@ export function AppearanceSettings({ value, local, save, saveLocal }: {
   return <div className="settings-grid">
     <section>
       <h2>Presets</h2>
-      <div className="preset-grid">{presets.map(preset => {
+      <div className="preset-grid">{appearancePresets.map(preset => {
         const target = preset.appearance.theme === 'dark' ? 'dark' : 'light'
         const selected = Object.keys(preset.appearance).every(key => value[key as keyof Appearance] === preset.appearance[key as keyof Appearance])
           && JSON.stringify(local[target]) === JSON.stringify(preset.paint)

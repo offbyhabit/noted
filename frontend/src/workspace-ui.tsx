@@ -1,5 +1,6 @@
 import { useRef, useState, type ButtonHTMLAttributes } from 'react'
 import { Cloud, CloudCheck, CloudOff, FileText, Star, WifiOff, type LucideIcon } from 'lucide-react'
+import { defaultPaneLayout } from './device-preferences'
 import type { Live } from './model'
 import type { SyncStatus } from './sync'
 
@@ -10,7 +11,7 @@ export function NavigationItem({ icon: Icon, tone = 'neutral', selected, childre
   icon: LucideIcon; tone?: Tone; selected: boolean
 }) {
   return <button type="button" className={'sidebar-nav-btn' + (selected ? ' selected' : '')} aria-current={selected ? 'page' : undefined} {...props}>
-    <span className="nav-icon" data-tone={tone}><Icon size={15} /></span><span className="nav-label">{children}</span>
+    <span className="nav-icon" data-tone={tone}><Icon size={18} /></span><span className="nav-label">{children}</span>
   </button>
 }
 
@@ -19,9 +20,13 @@ export function NoteRow({ note, selected, category, tag, ...props }: ButtonProps
   const description = note.data.body.split('\n').find(line => line.trim())?.replace(/^#+\s*/, '') || 'Empty note'
   return <button type="button" className={'note-row' + (selected ? ' selected' : '')} aria-current={selected ? 'true' : undefined} {...props}>
     <span className="note-row-icon" aria-hidden="true"><FileText size={16} /></span>
-    <span className="note-row-content"><strong>{note.data.title || 'Untitled note'}</strong><small>{description}</small>{(category || tag) && <span className="note-row-classification">{category}{category && tag && <span aria-hidden="true"> · </span>}{tag}</span>}</span>
-    <span className="note-row-meta">{note.updatedAt > 0 && <time dateTime={new Date(note.updatedAt).toISOString()}>{noteDate.format(note.updatedAt)}</time>}
-      {note.data.favorite && <Star className="favorite-mark" aria-label="Favorite" size={12} />}
+    <span className="note-row-content">
+      <span className="note-row-title"><strong>{note.data.title || 'Untitled note'}</strong>{note.data.favorite && <Star className="favorite-mark" aria-label="Favorite" size={12} />}</span>
+      <small>{description}</small>
+      <span className="note-row-meta">
+        {(category || tag) && <span className="note-row-classification">{category}{category && tag && <span aria-hidden="true"> · </span>}{tag}</span>}
+        {note.updatedAt > 0 && <time dateTime={new Date(note.updatedAt).toISOString()}>{noteDate.format(note.updatedAt)}</time>}
+      </span>
     </span>
   </button>
 }
@@ -50,7 +55,7 @@ export function PaneResizer({ label, controls, value, min, max, resize }: {
     }}
     onPointerMove={event => { if (start.current) update(start.current.width + event.clientX - start.current.x) }}
     onLostPointerCapture={() => { start.current = null; setDragging(false) }}
-    onDoubleClick={() => update(controls === 'workspace-navigation' ? 240 : 300)}
+    onDoubleClick={() => update(controls === 'workspace-navigation' ? defaultPaneLayout.navigationWidth : defaultPaneLayout.explorerWidth)}
     onKeyDown={event => {
       const direction = { ArrowLeft: -1, ArrowRight: 1 }[event.key]
       if (!direction && event.key !== 'Home' && event.key !== 'End') return

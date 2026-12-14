@@ -14,6 +14,11 @@
 - Synchronization uses server revisions, durable mutation IDs, and account-specific IndexedDB databases. Preserve both versions on conflict.
 - Production runs one process with one persistent local SQLite volume. Set PUBLIC_URL to the exact public origin and trust only configured proxy CIDRs.
 
+## Publishing
+
+- After verifying a completed change, commit its files and push to `offbyhabit/noted` on `main` before reporting completion, unless the user asks to keep the work local.
+- Keep local databases, credentials, environment files, and browser captures out of commits. Verify that GitHub has the published commit so Silicon can build it.
+
 ## Checks
 
 - Frontend: `npm --prefix frontend ci`, `npm --prefix frontend run check`, `npm --prefix frontend test`, `npm --prefix frontend run build`.

@@ -1,7 +1,7 @@
-import { lazy, Suspense, useState, type MouseEvent } from 'react'
-import { ArrowDown, ArrowRight, Cloud, CodeXml, FileText, FolderClosed, HardDrive, Laptop, Menu, Moon, Network, Plus, Smartphone, Star, Sun, Wifi, WifiOff, X } from 'lucide-react'
-import { Surface } from './appearance'
-import { EditorBody, Markdown } from './Markdown'
+import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent } from 'react'
+import { ArrowDown, ArrowRight, ArrowUpRight, Cloud, CodeXml, Database, FileText, FolderClosed, GitFork, Laptop, Menu, Moon, Network, Plus, Server, Smartphone, Star, Sun, Wifi, WifiOff, X } from 'lucide-react'
+import { AppearanceSample, appearancePresets, Surface } from './appearance'
+import { EditorBody, Markdown, ModeSwitch } from './Markdown'
 import { NoteDocument } from './NoteDocument'
 import { defaults, download, fileName, newNote, uid, type Appearance, type Live, type Mode, type Note, type User } from './model'
 import { sampleFolders, sampleMap, sampleTags, samples } from './sample'
@@ -81,17 +81,27 @@ function NoteDemo({ initialNote }: { initialNote: string }) {
   </div>
 }
 
-function MapDemo({ onOpenNote }: { onOpenNote: (id: string) => void }) {
+function MapDemo({ onOpenNote, defer = false }: { onOpenNote: (id: string) => void; defer?: boolean }) {
   const [map, setMap] = useState(sampleMap)
-  return <section className="demo-map" aria-label="Example mind map editor">
+  const [visible, setVisible] = useState(!defer)
+  const host = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (visible || !host.current) return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) { setVisible(true); observer.disconnect() }
+    }, { rootMargin: '300px' })
+    observer.observe(host.current)
+    return () => observer.disconnect()
+  }, [visible])
+  return <section ref={host} className="demo-map" aria-label="Example mind map editor">
     <div className="demo-panel-title"><Network size={17} /><h2>{map.title}</h2></div>
-    <Suspense fallback={<p className="demo-loading">Opening mind map…</p>}>
-      <MapCanvas value={map} change={setMap} notes={samples} openNote={onOpenNote} />
-    </Suspense>
+    {visible && <Suspense fallback={<p className="demo-loading">Opening mind map…</p>}>
+      <MapCanvas value={map} change={setMap} notes={samples} openNote={onOpenNote} scrollZoom={false} />
+    </Suspense>}
   </section>
 }
 
-function SyncDemo() {
+function SyncDemo({ onWiki }: { onWiki: (title: string) => void }) {
   const [local, setLocal] = useState(samples.find(note => note.id === 'release')!.data.body)
   const [synced, setSynced] = useState(local)
   const [online, setOnline] = useState(true)
@@ -110,10 +120,46 @@ function SyncDemo() {
         <EditorBody mode="source" body={local} onChange={body => { setLocal(body); if (online) setSynced(body) }} />
       </div>
       <div><header><Smartphone size={17} /><strong>Phone</strong><SyncIndicator status="Synced" /></header>
-        <div className="reading-pane"><Markdown value={synced} /></div>
+        <div className="reading-pane"><Markdown value={synced} onWiki={onWiki} /></div>
       </div>
     </div>
   </section>
+}
+
+const writingSample = `## Ship with a rollback plan
+
+Use one versioned Docker image for staging and production. Record the current image before you deploy.
+
+- [x] Run the migration against a backup
+- [ ] Confirm readiness after deployment
+- [ ] Check the application logs
+
+\x60\x60\x60sh
+curl --fail https://notes.example.com/readyz
+\x60\x60\x60
+
+> Keep the previous image until the rollout is healthy.`
+
+function WritingDemo() {
+  const [mode, setMode] = useState<Mode>(() => matchMedia('(max-width: 510px)').matches ? 'reading' : 'split')
+  const [body, setBody] = useState(writingSample)
+  return <Surface appearance={{ ...defaults, theme: 'light', fontSize: 16 }} className="feature-window writing-demo">
+    <header className="demo-panel-title"><FileText size={17} /><h3>Deployment runbook</h3><ModeSwitch mode={mode} setMode={setMode} /></header>
+    <div className="writing-body"><EditorBody mode={mode} body={body} onChange={setBody} /></div>
+  </Surface>
+}
+
+function AppearanceDemo() {
+  const featuredPresets = [appearancePresets[0], appearancePresets[1], appearancePresets[3]]
+  const [preset, setPreset] = useState(featuredPresets[0])
+  return <div className="appearance-demo">
+    <div className="appearance-demo-choices" role="group" aria-label="Preview workspace appearances">
+      {featuredPresets.map(option => <button type="button" key={option.name} aria-pressed={preset === option} onClick={() => setPreset(option)}>
+        <span className="appearance-chip" data-preset={option.name} aria-hidden="true" />{option.name}
+      </button>)}
+    </div>
+    <AppearanceSample value={preset.appearance} local={{ light: preset.appearance.theme === 'light' ? preset.paint : {}, dark: preset.appearance.theme === 'dark' ? preset.paint : {} }} />
+  </div>
 }
 
 export function Landing({ user, registration }: { user: User | null; registration: boolean }) {
@@ -121,6 +167,7 @@ export function Landing({ user, registration }: { user: User | null; registratio
   const [scene, setScene] = useState<Scene>('notes')
   const [theme, setTheme] = useState<Appearance['theme']>('system')
   const [linkedNote, setLinkedNote] = useState('')
+  const menuButton = useRef<HTMLButtonElement>(null)
   const target = user ? '/app' : registration ? '/register' : '/login'
   const cta = user ? 'Open workspace' : registration ? 'Create account' : 'Sign in'
   const darkPreview = theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
@@ -139,64 +186,120 @@ export function Landing({ user, registration }: { user: User | null; registratio
   function openLinkedNote(id: string) {
     setLinkedNote(id)
     setScene('notes')
+    document.getElementById('workspace')?.scrollIntoView({ block: 'start' })
+    document.getElementById('preview-notes')?.focus({ preventScroll: true })
+  }
+
+  function openNoteByTitle(title: string) {
+    const note = samples.find(item => item.data.title.toLowerCase() === title.toLowerCase())
+    if (note) openLinkedNote(note.id)
   }
 
   return <div className="landing">
     <a className="skip-link" href="#main">Skip to content</a>
-    <header className="landing-nav site-grid">
+    <header className="landing-nav site-grid" onKeyDown={event => {
+      if (event.key === 'Escape' && menu) { setMenu(false); menuButton.current?.focus() }
+    }}>
       <Logo />
-      <nav aria-label="Main navigation" className={menu ? 'open' : ''}>
+      <nav id="landing-navigation" aria-label="Main navigation" className={menu ? 'open' : ''}>
         <a href="#workspace" onClick={event => preview(event, 'notes')}>Workspace</a>
-        <a href="#workspace" onClick={event => preview(event, 'maps')}>Mind maps</a>
+        <a href="#writing" onClick={() => setMenu(false)}>Markdown</a>
+        <a href="#mind-maps" onClick={() => setMenu(false)}>Mind maps</a>
         <a href="#self-hosting" onClick={() => setMenu(false)}>Self-hosting</a>
+        {!user && registration && <a className="nav-mobile-signin" href="/login">Sign in</a>}
       </nav>
       <div className="landing-actions">
         {!user && registration && <a className="nav-signin" href="/login">Sign in</a>}
         <a className="btn subtle nav-cta" href={target}>{user ? 'Open workspace' : registration ? 'Create account' : 'Sign in'} <ArrowRight size={15} /></a>
-        <button className="icon-btn nav-menu" type="button" aria-label="Toggle navigation" aria-expanded={menu} onClick={() => setMenu(!menu)}>{menu ? <X size={21} /> : <Menu size={21} />}</button>
+        <button ref={menuButton} className="icon-btn nav-menu" type="button" aria-label="Toggle navigation" aria-controls="landing-navigation" aria-expanded={menu} onClick={() => setMenu(!menu)}>{menu ? <X size={21} /> : <Menu size={21} />}</button>
       </div>
     </header>
-    <main className="site-grid" id="main">
-      <section className="landing-intro" aria-labelledby="landing-heading">
-        <h1 id="landing-heading">Your notes,<br />connected<span>.</span></h1>
+    <main id="main">
+      <section className="landing-intro site-grid" aria-labelledby="landing-heading">
+        <h1 id="landing-heading"><span className="intro-line">Everything <span>you think.</span></span><span className="intro-accent">Connected.</span></h1>
         <div className="landing-intro-details">
-          <p>Markdown notes, visual mind maps, and a workspace hosted on your own server.</p>
+          <p>A workspace for Markdown notes, linked ideas, and visual mind maps. Hosted on your own server.</p>
           <div className="intro-actions"><a href={target} className="btn primary">{cta}<ArrowRight size={16} /></a><a className="text-link preview-link" href="#workspace">Explore the workspace <ArrowDown size={15} /></a></div>
         </div>
       </section>
 
-      <section id="workspace" className="preview-section" aria-label="Interactive product preview">
-        <div className="preview-controls">
-          <div className="preview-tabs" role="tablist" aria-label="Workspace preview">
-            {scenes.map(({ id, name, icon: Icon }, index) => <button type="button" key={id} role="tab" id={'preview-' + id} aria-controls="preview-panel" aria-selected={scene === id} tabIndex={scene === id ? 0 : -1}
-              onClick={() => setScene(id)} onKeyDown={event => {
-                const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End']
-                if (!keys.includes(event.key)) return
-                event.preventDefault()
-                const next = event.key === 'Home' ? 0 : event.key === 'End' ? scenes.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + scenes.length) % scenes.length
-                setScene(scenes[next].id)
-                event.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus()
-              }}><Icon size={16} /> {name}</button>)}
+      <section id="workspace" className="preview-section site-grid" aria-label="Interactive product preview">
+        <div className="preview-stage">
+          <div className="preview-controls">
+            <div className="preview-tabs" role="tablist" aria-label="Workspace preview">
+              {scenes.map(({ id, name, icon: Icon }, index) => <button type="button" key={id} role="tab" id={'preview-' + id} aria-controls="preview-panel" aria-selected={scene === id} tabIndex={scene === id ? 0 : -1}
+                onClick={() => setScene(id)} onKeyDown={event => {
+                  const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End']
+                  if (!keys.includes(event.key)) return
+                  event.preventDefault()
+                  const next = event.key === 'Home' ? 0 : event.key === 'End' ? scenes.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + scenes.length) % scenes.length
+                  setScene(scenes[next].id)
+                  event.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus()
+                }}><Icon size={16} /> {name}</button>)}
+            </div>
+            <button type="button" className="icon-btn preview-theme" aria-label={darkPreview ? 'Use light preview' : 'Use dark preview'} title={darkPreview ? 'Use light preview' : 'Use dark preview'} onClick={() => setTheme(darkPreview ? 'light' : 'dark')}>{darkPreview ? <Sun size={16} /> : <Moon size={16} />}</button>
           </div>
-          <button type="button" className="icon-btn preview-theme" aria-label={darkPreview ? 'Use light preview' : 'Use dark preview'} title={darkPreview ? 'Use light preview' : 'Use dark preview'} onClick={() => setTheme(darkPreview ? 'light' : 'dark')}>{darkPreview ? <Sun size={16} /> : <Moon size={16} />}</button>
-        </div>
-        <div id="preview-panel" role="tabpanel" aria-labelledby={'preview-' + scene}>
-          <Surface appearance={{ ...defaults, theme, fontSize: 14 }} className="preview-surface">
-            {scene === 'notes' && <NoteDemo key={linkedNote} initialNote={linkedNote} />}
-            {scene === 'maps' && <MapDemo onOpenNote={openLinkedNote} />}
-            {scene === 'sync' && <SyncDemo />}
-          </Surface>
+          <div id="preview-panel" role="tabpanel" aria-labelledby={'preview-' + scene}>
+            <Surface appearance={{ ...defaults, theme, fontSize: 14 }} className="preview-surface">
+              {scene === 'notes' && <NoteDemo key={linkedNote} initialNote={linkedNote} />}
+              {scene === 'maps' && <MapDemo onOpenNote={openLinkedNote} />}
+              {scene === 'sync' && <SyncDemo onWiki={openNoteByTitle} />}
+            </Surface>
+          </div>
         </div>
         <p className="preview-caption">{caption[scene]}</p>
       </section>
 
-      <section id="self-hosting" className="hosting-section" aria-labelledby="hosting-heading">
-        <div><h2 id="hosting-heading">Run noted on your server.</h2><p>One workspace for your notebooks, linked ideas, and research.</p></div>
-        <ul>
-          <li><span className="nav-icon" data-tone="blue"><HardDrive size={17} /></span><div><strong>Keep your data on your infrastructure</strong><p>Host noted yourself and back up its SQLite database.</p></div></li>
-          <li><span className="nav-icon" data-tone="green"><Wifi size={17} /></span><div><strong>Continue working offline</strong><p>Edits sync across your devices when you reconnect.</p></div></li>
-          <li><span className="nav-icon" data-tone="lavender"><CodeXml size={17} /></span><div><strong>Take your notes with you</strong><p>Export your writing as plain Markdown files.</p></div></li>
-        </ul>
+      <section id="writing" className="site-feature writing-feature site-grid" aria-labelledby="writing-heading">
+        <div className="feature-intro">
+          <h2 id="writing-heading">Write in Markdown.<br />See it take shape.</h2>
+          <p>Edit the runbook below. Switch between Markdown source, live formatting, a split view, and a clean reading view.</p>
+        </div>
+        <WritingDemo />
+      </section>
+
+      <section id="mind-maps" className="site-feature maps-feature" aria-labelledby="maps-heading">
+        <div className="site-grid maps-grid">
+          <div className="feature-intro">
+            <h2 id="maps-heading">See how ideas connect.</h2>
+            <p>Sketch a system, trace a line of research, or plan a project. Drag a node on the canvas, or double-click a linked node to open its note.</p>
+          </div>
+          <Surface appearance={{ ...defaults, theme: 'dark' }} className="feature-window">
+            <MapDemo onOpenNote={openLinkedNote} defer />
+          </Surface>
+        </div>
+      </section>
+
+      <section id="sync" className="site-feature sync-feature site-grid" aria-labelledby="sync-heading">
+        <div className="feature-intro">
+          <h2 id="sync-heading">Your notes,<br />in sync.</h2>
+          <p>Your notes sync across devices through your server. Try editing the laptop draft offline, then reconnect to send the changes to the phone.</p>
+        </div>
+        <Surface appearance={{ ...defaults, theme: 'light', fontSize: 15 }} className="feature-window">
+          <SyncDemo onWiki={openNoteByTitle} />
+        </Surface>
+      </section>
+
+      <section id="appearance" className="site-feature appearance-feature site-grid" aria-labelledby="appearance-heading">
+        <AppearanceDemo />
+        <div className="feature-intro">
+          <h2 id="appearance-heading">Make room<br />for your style.</h2>
+          <p>Set the type, line length, interface density, and colors. Choose a preset to see how the same document reads in a different workspace.</p>
+        </div>
+      </section>
+
+      <section id="self-hosting" className="site-feature hosting-section site-grid" aria-labelledby="hosting-heading">
+        <div className="feature-intro">
+          <h2 id="hosting-heading">Run noted<br />on your server.</h2>
+          <p>Run noted on a machine you manage. The server stores the workspace in SQLite, and you can export notes as plain Markdown.</p>
+          <a className="text-link" href="https://github.com/offbyhabit/noted/blob/main/DEPLOYMENT.md">Deployment guide <ArrowUpRight size={16} /></a>
+        </div>
+        <dl className="hosting-specs">
+          <div><dt><Server size={19} /> Runtime</dt><dd>One Docker container</dd></div>
+          <div><dt><Database size={19} /> Storage</dt><dd>SQLite on your own disk</dd></div>
+          <div><dt><CodeXml size={19} /> Export</dt><dd>Original Markdown files</dd></div>
+          <div><dt><GitFork size={19} /> Source</dt><dd><a href="https://github.com/offbyhabit/noted">View on GitHub <ArrowUpRight size={14} /></a></dd></div>
+        </dl>
       </section>
     </main>
     <footer className="landing-footer site-grid"><Logo /><span>Self-hosted notes and mind maps.</span><a className="text-link" href={target}>{cta}<ArrowRight size={15} /></a></footer>

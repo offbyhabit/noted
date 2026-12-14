@@ -50,19 +50,24 @@ export function applyMarkdown(view: EditorView, action: Format) {
   return replace(first.from, last.to, output, cursor, output.length)
 }
 
-const formats = [
+const formats = [[
   { id: 'heading', label: 'Heading', icon: Heading2 }, { id: 'bold', label: 'Bold', icon: Bold },
   { id: 'italic', label: 'Italic', icon: Italic }, { id: 'strike', label: 'Strikethrough', icon: Strikethrough },
-  { id: 'link', label: 'Insert link', icon: Link2 }, { id: 'bullet', label: 'Bulleted list', icon: List },
+], [
+  { id: 'bullet', label: 'Bulleted list', icon: List },
   { id: 'number', label: 'Numbered list', icon: ListOrdered }, { id: 'task', label: 'Checklist', icon: ListChecks },
-  { id: 'quote', label: 'Quote', icon: Quote }, { id: 'code', label: 'Code block', icon: CodeXml },
+  { id: 'quote', label: 'Quote', icon: Quote },
+], [
+  { id: 'link', label: 'Insert link', icon: Link2 }, { id: 'code', label: 'Code block', icon: CodeXml },
   { id: 'table', label: 'Insert table', icon: Table2 }, { id: 'image', label: 'Insert image', icon: Image },
-] as const
+]] as const
 
 export function FormatToolbar({ format }: { format: (action: Format) => void }) {
   return <div className="format-toolbar" role="group" aria-label="Markdown formatting">
-    {formats.map(({ id, label, icon: Icon }) => <button key={id} type="button" className="icon-btn" title={label} aria-label={label}
-      onMouseDown={event => event.preventDefault()} onClick={() => format(id)}><Icon size={16} /></button>)}
+    <div className="format-tools">{formats.map(group => <div className="format-group" key={group[0].id}>
+      {group.map(({ id, label, icon: Icon }) => <button key={id} type="button" className="icon-btn" title={label} aria-label={label}
+        onMouseDown={event => event.preventDefault()} onClick={() => format(id)}><Icon size={16} /></button>)}
+    </div>)}</div>
   </div>
 }
 

@@ -4,10 +4,11 @@
   --display: var(--font);
   --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px; --s10: 40px;
-  --radius: 8px; --radius-control: min(var(--radius), 8px); --radius-panel: 12px;
-  --ease: 150ms ease;
-  --shadow-window: 0 12px 38px rgb(0 0 0 / 7%), 0 1px 3px rgb(0 0 0 / 5%);
-  --shadow-popover: 0 5px 18px rgb(0 0 0 / 14%), 0 1px 3px rgb(0 0 0 / 8%);
+  --radius: 8px; --radius-control: var(--radius); --radius-panel: min(24px, calc(var(--radius) + 5px));
+  --ease: 165ms ease-out;
+  --document-gutter: clamp(24px, 4vw, 56px);
+  --shadow-window: 0 16px 36px rgb(21 29 52 / 8%), 0 2px 5px rgb(21 29 52 / 5%);
+  --shadow-popover: 0 8px 26px rgb(9 12 22 / 13%), 0 2px 5px rgb(9 12 22 / 5%);
   --brand: #4263eb;
   --brand-hover: #334fd6;
   --on-brand: #fff;
@@ -15,11 +16,12 @@
   --editor-size: 16px;
   --editor-line: 1.7;
   --content-width: 880px;
-  --row-gap: 10px;
-  --chrome-height: 55px;
-  --nav-row: 42px;
-  --sidebar-width: 240px;
-  --explorer-width: 300px;
+  --row-gap: 12px;
+  --chrome-height: 64px;
+  --nav-row: 46px;
+  --nav-icon-size: 34px;
+  --sidebar-width: 268px;
+  --explorer-width: 326px;
   color: var(--text);
   background: var(--page);
   font-synthesis: none;
@@ -27,15 +29,15 @@
 
 :root, .theme[data-scheme=light] {
   color-scheme: light;
-  --page: #f7f7f8;
+  --page: #f1f2f4;
   --surface: #ffffff;
-  --sidebar: #f7f7f8;
-  --collection: #fcfcfd;
-  --soft: #f0f0f2;
-  --active: #e9e9ed;
-  --border: #e4e4e7;
+  --sidebar: #f6f7f9;
+  --collection: #fafafc;
+  --soft: #eef0f4;
+  --active: #e7eaf0;
+  --border: #e1e4ea;
   --text: #18181b;
-  --muted: #71717a;
+  --muted: #646a76;
   --quiet: #63636e;
   --accent: #4263eb;
   --accent-strong: #334fd6;
@@ -43,8 +45,11 @@
   --danger: #b03244;
   --danger-bg: #fceef0;
   --success: #236747;
-  --edge: #a0a5b0;
-  --grid: #d8dbe3;
+  --edge: #939dad;
+  --grid: #d8dde5;
+  --map-paper: #f7f8fb;
+  --compose-bg: #e9edf7;
+  --compose-fg: #273b69;
   --code-heading: #464d69;
   --code-string: #3c7151;
   --code-keyword: #6247a8;
@@ -69,15 +74,15 @@
 
 .theme[data-scheme=dark] {
   color-scheme: dark;
-  --page: #18191b;
+  --page: #101113;
   --surface: #202124;
-  --sidebar: #141517;
-  --collection: #18191b;
-  --soft: #292b2f;
+  --sidebar: #18191c;
+  --collection: #1b1c20;
+  --soft: #292b30;
   --active: #303238;
-  --border: #303238;
+  --border: #303138;
   --text: #f1f2f4;
-  --muted: #a0a3ab;
+  --muted: #a4a7af;
   --quiet: #a0a3ab;
   --accent: #7194f5;
   --accent-strong: #a2b8fb;
@@ -85,8 +90,11 @@
   --danger: #f08b99;
   --danger-bg: #40292e;
   --success: #8dc6a7;
-  --edge: #717683;
-  --grid: #41444b;
+  --edge: #828998;
+  --grid: #383b44;
+  --map-paper: #17191e;
+  --compose-bg: #293448;
+  --compose-fg: #e2eaff;
   --code-heading: #c1cff2;
   --code-string: #92c69e;
   --code-keyword: #b9a5ee;
@@ -112,15 +120,15 @@
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --page: #18191b;
+    --page: #101113;
     --surface: #202124;
-    --sidebar: #141517;
-    --collection: #18191b;
-    --soft: #292b2f;
+    --sidebar: #18191c;
+    --collection: #1b1c20;
+    --soft: #292b30;
     --active: #303238;
-    --border: #303238;
+    --border: #303138;
     --text: #f1f2f4;
-    --muted: #a0a3ab;
+    --muted: #a4a7af;
     --quiet: #a0a3ab;
     --accent: #7194f5;
     --accent-strong: #a2b8fb;
@@ -128,8 +136,11 @@
     --danger: #f08b99;
     --danger-bg: #40292e;
     --success: #8dc6a7;
-    --edge: #717683;
-    --grid: #41444b;
+    --edge: #828998;
+    --grid: #383b44;
+  --map-paper: #17191e;
+  --compose-bg: #293448;
+  --compose-fg: #e2eaff;
     --code-heading: #c1cff2;
     --code-string: #92c69e;
     --code-keyword: #b9a5ee;
@@ -186,7 +197,7 @@
 
 .theme[data-sidebar=accent] { --sidebar-current: var(--accent-soft); }
 
-.theme[data-density=compact] { --row-gap: 7px; --nav-row: 36px; }
+.theme[data-density=compact] { --row-gap: 7px; --nav-row: 38px; --nav-icon-size: 29px; }
 
 .theme[data-code=forest] { --code-bg: #eff4f1; --code-string: #2f6b4b; }
 

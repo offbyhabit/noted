@@ -47,6 +47,7 @@ export function NoteExplorer({ notes, folders, tags, current, open, noteActions,
     <div className="explorer-toolbar">
       <label className="collection-search"><Search size={15} /><input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search this collection" aria-label="Search this collection" /></label>
       <div className="explorer-controls" role="group" aria-label="Collection controls">
+        <div className="explorer-query">
         <ContextMenu label="Sort notes" icon={ArrowDownUp} className="explorer-sort">
           {sorts.map(option => <button type="button" key={option.id} aria-pressed={option.id === sort} onClick={() => setSort(option.id)}>{sort === option.id && <Check size={14} />}{option.label}</button>)}
         </ContextMenu>
@@ -55,8 +56,11 @@ export function NoteExplorer({ notes, folders, tags, current, open, noteActions,
           {tags.map(tag => <button type="button" key={tag.id} aria-pressed={tag.id === tagId} onClick={() => setTagId(tag.id === tagId ? '' : tag.id)}>{tag.id === tagId ? <Check size={14} /> : <Tag size={14} />}{tag.data.name}</button>)}
           {filtered && <button type="button" onClick={() => { setSearch(''); setTagId(''); setFavorites(false) }}>Clear filters</button>}
         </ContextMenu>
+        </div>
+        <div className="explorer-layout" role="group" aria-label="Collection layout">
         <button type="button" className="icon-btn" title="List view" aria-label="List view" aria-pressed={layout === 'list'} onClick={() => setLayout('list')}><List size={16} /></button>
         <button type="button" className="icon-btn" title="Grid view" aria-label="Grid view" aria-pressed={layout === 'grid'} onClick={() => setLayout('grid')}><Grid2X2 size={15} /></button>
+        </div>
         <button type="button" className="icon-btn" title="Select multiple notes" aria-label="Select multiple notes" aria-pressed={selectionMode} onClick={() => { setSelectionMode(!selectionMode); setChecked([]) }}><ListChecks size={17} /></button>
       </div>
     </div>

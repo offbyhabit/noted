@@ -41,11 +41,12 @@ interface Props {
   makeNote?: (title: string) => string
   preview?: boolean
   interactivePreview?: boolean
+  scrollZoom?: boolean
 }
 export function MapCanvas(props: Props) {
   return <ReactFlowProvider><Canvas {...props} /></ReactFlowProvider>
 }
-function Canvas({ value, change, canvas = 'dots', notes = [], openNote, makeNote, preview = false, interactivePreview = false }: Props) {
+function Canvas({ value, change, canvas = 'dots', notes = [], openNote, makeNote, preview = false, interactivePreview = false, scrollZoom = true }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const flow = useReactFlow<FlowNode>()
   const nodesReady = useNodesInitialized()
@@ -123,6 +124,12 @@ function Canvas({ value, change, canvas = 'dots', notes = [], openNote, makeNote
   function handleChanges(changes: NodeChange<FlowNode>[]) {
     setNodes(existing => applyNodeChanges(changes, existing))
   }
+  function autoLayout() {
+    const motion = host.current?.closest<HTMLElement>('[data-motion]')?.dataset.motion
+    const reduce = motion === 'reduced' || (motion !== 'full' && matchMedia('(prefers-reduced-motion: reduce)').matches)
+    commit(layoutMap(current.current))
+    requestAnimationFrame(() => void flow.fitView({ padding: 0.16, duration: reduce ? 0 : 180 }))
+  }
   async function png() {
     const target = host.current?.querySelector<HTMLElement>('.react-flow__viewport')
     if (!target || nodes.length === 0) return
@@ -145,8 +152,8 @@ function Canvas({ value, change, canvas = 'dots', notes = [], openNote, makeNote
   return <div ref={host} className={'map-canvas' + (preview ? ' map-preview' : '')}>
     <ReactFlow
       nodes={nodes} edges={edges} nodeTypes={nodeTypes}
-      defaultEdgeOptions={{ type: 'smoothstep', style: { stroke: 'var(--edge)', strokeWidth: 1.5 } }}
-      fitView fitViewOptions={{ padding: preview ? 0.16 : 0.25, maxZoom: preview ? 1.12 : 1.25 }} minZoom={0.12} maxZoom={2.5}
+      defaultEdgeOptions={{ style: { stroke: 'var(--edge)', strokeWidth: 1.65, strokeLinecap: 'round' } }}
+      fitView fitViewOptions={{ padding: 0.16, maxZoom: preview ? 1.12 : 1.25 }} minZoom={0.12} maxZoom={2.5}
       aria-label="Mind map canvas" proOptions={{ hideAttribution: true }}
       onNodesChange={handleChanges} onEdgesChange={(changes: EdgeChange<(typeof edges)[number]>[]) => setEdges(previous => applyEdgeChanges(changes, previous))} onConnect={change ? connect : undefined}
       nodesConnectable={Boolean(change)} elementsSelectable={!preview}
@@ -157,14 +164,14 @@ function Canvas({ value, change, canvas = 'dots', notes = [], openNote, makeNote
       }}
       onBeforeDelete={async ({ nodes: removedNodes, edges }) => { remove(removedNodes.map(node => node.id), edges.map(edge => edge.id)); return false }}
       onNodeDoubleClick={(_, node) => { if (node.data.noteId && notes.some(note => note.id === node.data.noteId)) openNote?.(node.data.noteId) }}
-      zoomOnScroll={!preview} zoomOnDoubleClick={false} preventScrolling={!preview} panOnDrag={!preview || interactivePreview} nodesDraggable={!preview || interactivePreview}
+      zoomOnScroll={!preview && scrollZoom} zoomOnDoubleClick={false} preventScrolling={!preview && scrollZoom} panOnDrag={!preview || interactivePreview} nodesDraggable={!preview || interactivePreview}
     >
-      {canvas !== 'plain' && <Background variant={canvas === 'lines' ? BackgroundVariant.Lines : BackgroundVariant.Dots} color="var(--grid)" gap={20} size={1} />}
+      {canvas !== 'plain' && <Background variant={canvas === 'lines' ? BackgroundVariant.Lines : BackgroundVariant.Dots} color="var(--grid)" gap={22} size={1.2} />}
       {(!preview || interactivePreview) && <Controls position="bottom-left" showInteractive={false} />}
     </ReactFlow>
     {!preview && <div className="map-toolbar" aria-label="Mind map tools">
       <button className="btn primary small" onClick={add}><Plus size={16} /> Add node</button>
-      <button className="icon-btn" title="Automatic layout" aria-label="Automatic layout" onClick={() => { commit(layoutMap(current.current)); requestAnimationFrame(() => void flow.fitView({ padding: 0.25, duration: 220 })) }}><Network size={17} /></button>
+      <button className="icon-btn" title="Automatic layout" aria-label="Automatic layout" onClick={autoLayout}><Network size={17} /></button>
       <button className="icon-btn" title="Undo" aria-label="Undo" disabled={!past.current.length} onClick={() => undoRedo(false)}><Undo2 size={17} /></button>
       <button className="icon-btn" title="Redo" aria-label="Redo" disabled={!future.current.length} onClick={() => undoRedo(true)}><Redo2 size={17} /></button>
       <ContextMenu label="Export map" icon={Download}>
