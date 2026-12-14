@@ -59,6 +59,40 @@ docker buildx build --platform linux/amd64,linux/arm64 \
   -t registry.example.net/homelab/noted:1.0.0 --push .
 ```
 
+## Release through Silicon
+
+The production application is connected to `offbyhabit/noted` on `main` with **Deploy verified pushes** enabled. Silicon authenticates the GitHub webhook, queues the full commit SHA, builds the root Dockerfile, and labels the managed image with that revision. The deployment queue orders releases for this application. Keep the GitHub App configuration and deployment secrets in Silicon.
+
+1. Commit and push the milestone to a candidate branch in the repository. The **Quality gates** workflow tests the app, runs the race detector and scanners, and builds and tests an image tagged with the full candidate SHA.
+2. Run `bash scripts/verify-candidate.sh <full-sha>`. Check that the candidate is based on the current deployment branch. Before a schema-changing release, follow its documented backup and cutover procedure.
+3. Fast-forward `main` to the tested SHA using the repository's authorized Git credentials. The push triggers Silicon automatically. A new merge or squash commit needs its own gates.
+4. In **Deployments**, verify that the `github_push` deployment records the exact SHA and reaches **Healthy**. Confirm the running container uses that revision. Run the readiness and authenticated checks below.
+5. Record the SHA, CI run, Silicon deployment, and smoke result in `MILESTONES.md`. If a deployment fails, keep its saved transition history and inspect the bounded runtime logs. Review logs before sharing them.
+
+### Authenticated release check
+
+Provision an ordinary account once with a random password from your deployment secret store. Use an account reserved for release verification. On the Docker host, set `container` to this release's running noted container, and point `smoke_password_file` to a protected input file readable by your operator account.
+
+```sh
+docker exec -i "$container" /usr/local/bin/noted create-user \
+  --email release-smoke@example.test --name 'Release smoke' < "$smoke_password_file"
+```
+
+The command refuses an existing email. It uses the local database and the normal password hashing rules. Production HTTP registration can stay closed. Run the check from a trusted machine with the same protected credential.
+
+```sh
+python3 scripts/smoke-release.py https://noted.offbyhabit.net \
+  release-smoke@example.test < "$smoke_password_file"
+```
+
+The script checks liveness, database readiness, anonymous access denial, authenticated session identity, a synced Markdown fixture, private share state, fixture removal, and session revocation. It writes only to the smoke account. Deletion retains the ordinary sync metadata so the account's cursors remain valid.
+
+### Compatible rollback
+
+Record the last healthy SHA and the corresponding Silicon deployment before promotion. If the replacement fails readiness or smoke, use Silicon's **Deploy** dialog with the bound GitHub source and the previous full SHA. Verify that deployment reaches **Healthy**, uses the original volume, and passes the same smoke check. Follow with a corrective commit on a candidate branch and promote it through CI. Keep Git history intact.
+
+An application-only rollback requires schema and data compatibility. The release's migration runbook governs recovery across incompatible schema changes. When restoring a backup, keep the current volume intact so writes accepted after the backup can be recovered.
+
 ## Back up SQLite
 
 Run these commands on the host with SQLite 3.42 or later installed. Set `data_dir` to the actual local volume mountpoint or bind directory and keep backups off the application volume. Use an account with filesystem access. SQLite's `.backup` API can read a live WAL database safely.

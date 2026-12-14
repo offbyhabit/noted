@@ -1,10 +1,9 @@
 # noted
 
-## Implementation plan
+## Milestones
 
-- Build the embedded Go server, migrations, account lifecycle, and revision-based synchronization.
-- Build the public product page, offline workspace, Markdown editor, maps, and account preferences.
-- Verify persistence, account isolation, conflict recovery, responsive layout, and container packaging.
+- The master specification is in [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). Resume from the first incomplete milestone in [MILESTONES.md](MILESTONES.md).
+- Complete each milestone's tests, CI, Silicon deployment, and production smoke before starting the next.
 
 ## Conventions
 
@@ -17,14 +16,14 @@
 
 ## Publishing
 
-- After verifying a completed change, commit its files and push to `offbyhabit/noted` on `main` before reporting completion, unless the user asks to keep the work local.
+- Push milestone commits to a candidate branch in `offbyhabit/noted`. Require `bash scripts/verify-candidate.sh <full-sha>` to pass before fast-forwarding `main` to the exact tested commit.
 - Keep local databases, credentials, environment files, and browser captures out of commits.
-- Silicon automatically builds and deploys verified pushes to `main`. Confirm the exact commit reaches Healthy in Silicon and check `/readyz` at `https://noted.offbyhabit.net/`.
-- Use a review branch when the user explicitly asks to review a change before deployment. Otherwise push verified changes to `main` and verify the automatic Silicon rollout before finishing.
+- Silicon automatically builds and deploys pushes to `main`. Confirm the exact commit reaches Healthy and execute the authenticated release smoke test from [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Checks
 
 - Frontend: `npm --prefix frontend ci`, `npm --prefix frontend run check`, `npm --prefix frontend test`, `npm --prefix frontend run build`.
 - Backend: `go test ./...`, `go test -race ./...`, `go vet ./...`, `govulncheck ./...`.
 - Browser: `npm --prefix frontend run e2e` after building the frontend.
+- Infrastructure: `docker compose config --quiet`, `docker build -t noted:local .`, and `bash tests/container-persistence.sh noted:local`. The candidate workflow runs secret, dependency, and image scans.
 - Run: `PUBLIC_URL=http://localhost:8080 DATA_DIR=./data ALLOW_REGISTRATION=true go run ./cmd/noted`.

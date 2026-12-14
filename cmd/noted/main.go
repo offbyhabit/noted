@@ -66,7 +66,18 @@ func run(log *slog.Logger) error {
 }
 func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	if err := run(log); err != nil {
+	var err error
+	switch {
+	case len(os.Args) == 1:
+		err = run(log)
+	case os.Args[1] == "create-user":
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		err = createUser(ctx, filepath.Join(env("DATA_DIR", "./data"), "notes.db"), os.Args[2:], os.Stdin)
+	default:
+		err = errors.New("unknown noted command")
+	}
+	if err != nil {
 		log.Error("noted stopped", "error", err.Error())
 		os.Exit(1)
 	}

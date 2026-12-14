@@ -16,8 +16,12 @@ launch() {
   docker run --detach --name "$name" --network "$network" --read-only --cap-drop ALL \
     --security-opt no-new-privileges -v "$volume:/data" -e PUBLIC_URL=http://localhost:8080 \
     -e ALLOW_REGISTRATION=true "$image" >/dev/null
-  for _ in {1..35}; do
-    if docker exec "$name" wget -qO- "$base/readyz" >/dev/null 2>&1; then return; fi
+  for _ in {1..75}; do
+    if [[ $(docker inspect --format '{{.State.Health.Status}}' "$name") == healthy ]]; then
+      docker exec "$name" wget -qO- "$base/healthz" >/dev/null
+      docker exec "$name" wget -qO- "$base/readyz" >/dev/null
+      return
+    fi
     sleep 1
   done
   docker logs "$name"
