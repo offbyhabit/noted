@@ -61,7 +61,7 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 
 ## Back up SQLite
 
-Run these commands on the host with SQLite's CLI installed. Set `data_dir` to the actual local volume mountpoint or bind directory and keep backups off the application volume. Use an account with filesystem access. SQLite's `.backup` API can read a live WAL database safely.
+Run these commands on the host with SQLite 3.42 or later installed. Set `data_dir` to the actual local volume mountpoint or bind directory and keep backups off the application volume. Use an account with filesystem access. SQLite's `.backup` API can read a live WAL database safely.
 
 ```sh
 data_dir=/path/to/noted-data

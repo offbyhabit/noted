@@ -533,3 +533,19 @@ button.sync-indicator:hover { background: var(--soft); }
   .document-toolbar:has(.document-share) { flex-wrap: wrap; }
   .document-toolbar:has(.document-share) .document-tools { flex: 0 0 auto; }
 }
+
+.btn.subtle.trash-danger, .explorer-bulk .btn.subtle.danger-text { color: var(--danger); }
+.trash-note-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  padding: 8px var(--s4); border-bottom: 1px solid var(--border); background: var(--collection);
+}
+.trash-note-actions > span { margin-inline-end: auto; font-size: 12px; color: var(--muted); }
+.trash-note-actions button { min-height: 34px; }
+.explorer-items .trash-note-item .note-row { padding-inline-end: 56px; }
+.explorer-items .trash-note-item > .popup { right: 28px; }
+.trash-row-delete { position: absolute; top: 3px; right: 2px; width: 26px; height: 30px; }
+.trash-row-delete:hover { background: var(--danger-bg); }
+.is-grid .trash-note-item .note-row { padding-inline-end: 9px; }
+@media (max-width: 780px) {
+  .document-pane:has(.trash-note-actions) .document-outline { top: 98px; }
+}

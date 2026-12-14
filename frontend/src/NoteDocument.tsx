@@ -8,10 +8,10 @@ import { SyncIndicator } from './workspace-ui'
 import type { Live, Mode, Note } from './model'
 import { ContextMenu } from './ui'
 
-export function NoteDocument({ note, mode, modeChange, folders, tags, notes, onSave, onWiki, openNote, onBack, focus, toggleFocus, status, actions, onShare }: {
+export function NoteDocument({ note, mode, modeChange, folders, tags, notes, onSave, onWiki, openNote, onBack, focus, toggleFocus, status, actions, onShare, trashActions }: {
   note: Live<'notes'>; mode: Mode; modeChange: (mode: Mode) => void; folders: Live<'folders'>[]; tags: Live<'tags'>[]; notes: Live<'notes'>[]
   onSave: (note: Note) => Promise<void>; onWiki: (title: string) => void; openNote: (id: string) => void
-  onBack: () => void; focus: boolean; toggleFocus: () => void; status?: SyncStatus; actions?: ReactNode; onShare?: () => void
+  onBack: () => void; focus: boolean; toggleFocus: () => void; status?: SyncStatus; actions?: ReactNode; onShare?: () => void; trashActions?: ReactNode
 }) {
   const [draft, setDraft] = useState<Note | null>(null)
   const [tagMenu, setTagMenu] = useState(false)
@@ -56,6 +56,7 @@ export function NoteDocument({ note, mode, modeChange, folders, tags, notes, onS
         {actions && <ContextMenu label="Note actions" className="note-actions">{actions}</ContextMenu>}
       </div>
     </div>
+    {trashActions}
     {mode !== 'reading' && <FormatToolbar format={action => { if (editor.current) applyMarkdown(editor.current, action) }} />}
     <div className="document-main">
     <div className="document-scroll" ref={reader}>

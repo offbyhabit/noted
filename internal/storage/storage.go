@@ -109,6 +109,13 @@ type Queryer interface {
 var ErrInvalid = errors.New("invalid input")
 var ErrMissing = errors.New("record not found")
 
+// TruncateWAL attempts to clear old journal frames after a committed deletion.
+func (s Store) TruncateWAL(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	_, _ = s.DB.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)")
+}
+
 func Now() int64 { return time.Now().UnixMilli() }
 func ValidID(id string) bool {
 	parsed, err := uuid.Parse(id)

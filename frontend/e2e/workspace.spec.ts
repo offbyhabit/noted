@@ -99,9 +99,8 @@ test('two devices preserve a concurrent offline edit, resolve it, and sync delet
   await peer.getByLabel('Note actions').click()
   await peer.getByRole('button', { name: 'Move to trash' }).click()
   await peer.getByRole('button', { name: 'Trash', exact: true }).click()
-  await peer.getByRole('button', { name: /Shared journal \(conflict copy\)/ }).click()
-  await peer.getByLabel('Note actions').click()
-  await peer.getByRole('button', { name: 'Delete permanently' }).click()
+  await peer.getByRole('button', { name: /^Shared journal \(conflict copy\)/ }).click()
+  await peer.getByRole('group', { name: 'Trashed note actions' }).getByRole('button', { name: 'Delete permanently' }).click()
   await peer.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
   await expect(peer.locator('.sync-indicator')).toHaveText('Synced')
   await page.getByRole('button', { name: 'Trash', exact: true }).click()
@@ -274,4 +273,53 @@ test('public links respect visibility, track connected viewers, and revoke acces
     await guestA.close()
     await guestB.close()
   }
+})
+
+test('Trash exposes single, selected, and empty-trash deletion with confirmation', async ({ page }) => {
+  await register(page, 'trash')
+  const titles = ['Keep this note', 'Delete from row', 'First selected note', 'Second selected note', 'Empty trash target']
+  const ids = new Map<string, string>()
+  for (const title of titles) {
+    const id = crypto.randomUUID()
+    ids.set(title, id)
+    const response = await page.request.put('/api/v1/notes/' + id, {
+      headers: { 'X-Noted-Request': '1' },
+      data: { base: 0, data: { title, body: 'Trash test', folderId: '', tagIds: [], state: 'trash', favorite: false } },
+    })
+    expect(response.status()).toBe(201)
+  }
+
+  const trash = page.getByRole('region', { name: 'Trash', exact: true })
+  const empty = trash.getByRole('button', { name: 'Empty trash', exact: true })
+  await page.getByRole('button', { name: 'Trash', exact: true }).click()
+  await expect(empty).toBeEnabled()
+  await trash.getByRole('button', { name: /^Keep this note/ }).click()
+  await page.getByRole('group', { name: 'Trashed note actions' }).getByRole('button', { name: 'Restore', exact: true }).click()
+
+  const deleteRow = trash.getByRole('button', { name: 'Permanently delete Delete from row', exact: true })
+  await deleteRow.click()
+  const single = page.getByRole('dialog', { name: 'Delete note permanently?' })
+  await single.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(deleteRow).toBeVisible()
+  await deleteRow.click()
+  await single.getByRole('button', { name: 'Delete', exact: true }).click()
+
+  await trash.getByRole('button', { name: 'Select multiple notes', exact: true }).click()
+  for (const title of ['First selected note', 'Second selected note']) await trash.getByRole('checkbox', { name: 'Select ' + title, exact: true }).check()
+  await trash.getByRole('button', { name: 'Delete permanently', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Delete selected notes permanently?' }).getByRole('button', { name: 'Delete notes', exact: true }).click()
+  await expect(trash.getByRole('button', { name: /^First selected note/ })).toHaveCount(0)
+  await expect(trash.getByRole('button', { name: /^Second selected note/ })).toHaveCount(0)
+
+  await empty.click()
+  await page.getByRole('dialog', { name: 'Empty trash?' }).getByRole('button', { name: 'Empty trash', exact: true }).click()
+  await expect(trash.getByText('Trash is empty')).toBeVisible()
+  await expect(empty).toBeDisabled()
+  await expect(page.locator('.sidebar-footer .sync-indicator')).toHaveText('Synced')
+  for (const title of titles.slice(1)) {
+    const id = ids.get(title)
+    expect((await page.request.get('/api/v1/notes/' + id)).status()).toBe(404)
+    expect((await page.request.get('/api/v1/notes/' + id + '/revisions')).status()).toBe(404)
+  }
+  expect((await page.request.get('/api/v1/notes/' + ids.get(titles[0]))).status()).toBe(200)
 })

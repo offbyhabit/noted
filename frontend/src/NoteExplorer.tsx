@@ -1,5 +1,5 @@
 import { useMemo, useState, type DragEvent, type ReactNode } from 'react'
-import { ArrowDownUp, Check, ChevronDown, ChevronRight, FolderClosed, FolderOpen, FolderPlus, FolderTree, Grid2X2, List, ListChecks, Search, Star, Tag } from 'lucide-react'
+import { ArrowDownUp, Check, ChevronDown, ChevronRight, FolderClosed, FolderOpen, FolderPlus, FolderTree, Grid2X2, List, ListChecks, Search, Star, Tag, Trash2 } from 'lucide-react'
 import type { Live, Note } from './model'
 import { ContextMenu, Empty } from './ui'
 import { NoteRow } from './workspace-ui'
@@ -20,10 +20,11 @@ function groups<T>(items: T[], key: (item: T) => string) {
   return grouped
 }
 
-export function NoteExplorer({ notes, folders, tags, current, open, noteActions, bulk, empty, scope, browseRequest, drop, setDrop, dropTo, openFolder, newFolder, renameFolder, deleteFolder }: {
+export function NoteExplorer({ notes, folders, tags, current, open, noteActions, bulk, deleteNotes, empty, scope, browseRequest, drop, setDrop, dropTo, openFolder, newFolder, renameFolder, deleteFolder }: {
   notes: Live<'notes'>[]; folders: Live<'folders'>[]; tags: Live<'tags'>[]; current: string
   open: (id: string) => void; noteActions: (note: Live<'notes'>) => ReactNode; empty: ReactNode; scope: string
   bulk: (notes: Live<'notes'>[], change: Partial<Note>, complete: () => void) => void
+  deleteNotes: (notes: Live<'notes'>[], complete?: () => void) => void
   browseRequest: number; drop: string; setDrop: (id: string) => void
   dropTo: (event: DragEvent, id: string) => void; openFolder: (id: string) => void; newFolder: (parent: string) => void
   renameFolder: (folder: Live<'folders'>) => void; deleteFolder: (folder: Live<'folders'>) => void
@@ -73,12 +74,13 @@ export function NoteExplorer({ notes, folders, tags, current, open, noteActions,
   function file(item: Live<'notes'>) {
     const folder = grid && scope === 'all' ? folders.find(entry => entry.id === item.data.folderId) : undefined
     const tag = grid ? tags.find(entry => item.data.tagIds.includes(entry.id)) : undefined
-    return <div key={item.id} className="note-item" data-open={item.id === current} data-checked={checked.includes(item.id)}>
+    return <div key={item.id} className={'note-item' + (!selectionMode && scope === 'trash' ? ' trash-note-item' : '')} data-open={item.id === current} data-checked={checked.includes(item.id)}>
       {selectionMode && <input type="checkbox" className="note-select" checked={checked.includes(item.id)} aria-label={'Select ' + item.data.title} onChange={() => toggle(item.id)} />}
       <NoteRow note={item} selected={item.id === current} category={folder?.data.name} tag={tag?.data.name} compact={!grid}
         onClick={() => { if (selectionMode) toggle(item.id); else open(item.id) }}
         draggable={!selectionMode} onDragStart={event => event.dataTransfer.setData('application/noted-note', item.id)} />
       {!selectionMode && <ContextMenu label={'Actions for ' + item.data.title}>{noteActions(item)}</ContextMenu>}
+      {!selectionMode && scope === 'trash' && <button type="button" className="icon-btn trash-row-delete danger-text" title="Delete permanently" aria-label={`Permanently delete ${item.data.title}`} onClick={() => deleteNotes([item])}><Trash2 size={15} /></button>}
     </div>
   }
 
@@ -147,6 +149,7 @@ export function NoteExplorer({ notes, folders, tags, current, open, noteActions,
       <span aria-live="polite">{selected.length} selected</span>
       <button className="btn subtle small" type="button" disabled={!visible.length} onClick={() => setChecked(selected.length === visible.length ? [] : visible.map(item => item.id))}>{selected.length > 0 && selected.length === visible.length ? 'Clear' : 'Select all'}</button>
       {selected.length > 0 && <>
+        {scope === 'trash' && <button type="button" className="btn subtle small danger-text" onClick={() => deleteNotes(selected, complete)}>Delete permanently</button>}
         <ContextMenu label="Selected note actions">
           {scope !== 'trash' && scope !== 'archived' && <button onClick={() => bulk(selected, { state: 'archived' }, complete)}>Archive selected</button>}
           {(scope === 'trash' || scope === 'archived') && <button onClick={() => bulk(selected, { state: 'active' }, complete)}>Restore selected</button>}

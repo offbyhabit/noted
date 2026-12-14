@@ -144,16 +144,22 @@ export class SyncClient {
     this.timer = window.setTimeout(() => void this.synchronize(), ms)
   }
   async save<K extends Kind>(kind: K, id: string, data: Data[K], base?: number) {
-    await this.edit({ id: uid(), kind, recordId: id, base: base ?? this.records[recordKey(kind, id)]?.revision ?? 0, data })
+    await this.edit([{ id: uid(), kind, recordId: id, base: base ?? this.records[recordKey(kind, id)]?.revision ?? 0, data }])
   }
   async remove(kind: Kind, id: string) {
-    await this.edit({ id: uid(), kind, recordId: id, base: this.records[recordKey(kind, id)]?.revision ?? 0, delete: true })
+    await this.removeMany(kind, [{ id, revision: this.records[recordKey(kind, id)]?.revision ?? 0 }])
   }
-  private async edit(mutation: Mutation) {
+  async removeMany(kind: Kind, records: Pick<Entry, 'id' | 'revision'>[]) {
+    if (!records.length) return
+    await this.edit(records.map(record => ({ id: uid(), kind, recordId: record.id, base: record.revision, delete: true })))
+  }
+  private async edit(mutations: Mutation[]) {
     this.writes++
     this.emit('Saving locally')
     try {
-      await this.change(state => enqueue(state, mutation, this.source))
+      await this.change(state => {
+        for (const mutation of mutations) enqueue(state, mutation, this.source)
+      })
       this.emit(this.writes > 1 ? 'Saving locally' : navigator.onLine ? 'Synchronizing' : 'Offline')
       if (this.delay === 1000) this.schedule(400)
     } catch (error) {

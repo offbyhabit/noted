@@ -20,7 +20,7 @@
 - After verifying a completed change, commit its files and push to `offbyhabit/noted` on `main` before reporting completion, unless the user asks to keep the work local.
 - Keep local databases, credentials, environment files, and browser captures out of commits.
 - Silicon automatically builds and deploys verified pushes to `main`. Confirm the exact commit reaches Healthy in Silicon and check `/readyz` at `https://noted.offbyhabit.net/`.
-- When a change requires review before production, publish it to a review branch. Merge it into `main` after approval.
+- Use a review branch when the user explicitly asks to review a change before deployment. Otherwise push verified changes to `main` and verify the automatic Silicon rollout before finishing.
 
 ## Checks
 

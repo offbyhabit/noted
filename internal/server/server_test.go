@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -194,7 +195,8 @@ func TestNotesFoldersTagsAndPersistence(t *testing.T) {
 	a.request(t, "GET", "/auth/me", nil, 401, nil)
 }
 func TestSyncConflictIdempotencyAndDeletion(t *testing.T) {
-	app := start(t, filepath.Join(t.TempDir(), "notes.db"))
+	path := filepath.Join(t.TempDir(), "notes.db")
+	app := start(t, path)
 	a := browser(t, app.URL)
 	register(t, a, "sync@example.test")
 	devices := []string{uuid.NewString(), uuid.NewString()}
@@ -207,11 +209,27 @@ func TestSyncConflictIdempotencyAndDeletion(t *testing.T) {
 		a.request(t, "POST", "/sync", map[string]any{"device": device, "mutation": mutation}, 200, &result)
 		return result
 	}
-	create := makeMutation(0, "private initial body")
+	const marker = "permanentdeletefixturezqx"
+	stored := func() bool {
+		for _, name := range []string{path, path + "-wal"} {
+			data, err := os.ReadFile(name)
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			if bytes.Contains(data, []byte(marker)) {
+				return true
+			}
+		}
+		return false
+	}
+	create := makeMutation(0, marker)
 	first := push(devices[0], create)
 	replay := push(devices[0], create)
 	if first.Status != "applied" || replay.Record.Revision != first.Record.Revision {
 		t.Fatalf("idempotency failed: %+v %+v", first, replay)
+	}
+	if !stored() {
+		t.Fatal("the fixture payload was never written to disk")
 	}
 	var feed syncengine.Feed
 	a.request(t, "GET", "/sync?device="+devices[1]+"&cursor=0", nil, 200, &feed)
@@ -240,6 +258,10 @@ func TestSyncConflictIdempotencyAndDeletion(t *testing.T) {
 	if deleted.Status != "applied" || !deleted.Record.Deleted {
 		t.Fatal("expected tombstone")
 	}
+	if stored() {
+		t.Fatal("the deleted payload remained in SQLite or its write-ahead log")
+	}
+	a.request(t, "GET", "/notes/"+id+"/revisions", nil, 404, nil)
 	feed = syncengine.Feed{}
 	a.request(t, "GET", "/sync?device="+devices[1]+"&cursor=0", nil, 200, &feed)
 	if len(feed.Changes) != 3 {
@@ -273,7 +295,7 @@ func TestMigrationSettings(t *testing.T) {
 			t.Fatal(err)
 		}
 		db.Close()
-		if foreignKeys != 1 || journal != "wal" || count != 3 {
+		if foreignKeys != 1 || journal != "wal" || count != 4 {
 			t.Fatalf("migration settings: foreign_keys=%d journal=%s applied=%d", foreignKeys, journal, count)
 		}
 	}

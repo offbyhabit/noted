@@ -14,7 +14,7 @@ import { ContextMenu, Empty, Logo, Modal, nameInitial } from './ui'
 
 const MapCanvas = lazy(() => import('./MindMap').then(module => ({ default: module.MapCanvas })))
 type View = 'all' | 'favorites' | 'recent' | 'archived' | 'trash' | 'maps' | 'settings' | `folder:${string}` | `tag:${string}`
-type Prompt = { title: string; label?: string; value?: string; text?: string; action: (value: string) => void; destructive?: boolean }
+type Prompt = { title: string; label?: string; value?: string; text?: string; confirmLabel?: string; action: (value: string) => void; destructive?: boolean }
 const navigation = [
   ['all', 'All notes', FileText, 'blue'], ['favorites', 'Favorites', Star, 'amber'], ['recent', 'Recently edited', History, 'teal'],
   ['maps', 'Mind maps', Network, 'lavender'], ['archived', 'Archive', Archive, 'slate'], ['trash', 'Trash', Trash2, 'red'],
@@ -184,6 +184,27 @@ export function Workspace({ user, update, leave, expired }: { user: User; update
       {expanded && folderRows(folder.id, depth + 1)}
     </div>
   })
+  function confirmDelete(items: Live<'notes'>[], complete?: () => void, emptyTrash = false) {
+    if (!items.length) return
+    const ids = new Set(items.map(item => item.id))
+    const single = items.length === 1
+    const subject = single ? `“${items[0].data.title}” and its saved revisions` : `${items.length} notes and their saved revisions`
+    setPrompt({
+      title: emptyTrash ? 'Empty trash?' : single ? 'Delete note permanently?' : 'Delete selected notes permanently?',
+      text: `Permanently delete ${subject}? The server removes the data when synchronization completes.`,
+      destructive: true,
+      confirmLabel: emptyTrash ? 'Empty trash' : single ? 'Delete' : 'Delete notes',
+      action: () => {
+        const trashed = live(client.getSnapshot().records, 'notes').filter(item => ids.has(item.id) && item.data.state === 'trash')
+        if (!trashed.length) { setNotice('Those notes are no longer in Trash.'); return }
+        void client.removeMany('notes', trashed).then(() => {
+          setNoteId(current => trashed.some(item => item.id === current) ? '' : current)
+          complete?.()
+          setNotice(navigator.onLine ? 'Permanent deletion queued for sync.' : 'Deletion will sync when you reconnect.')
+        }).catch(capture)
+      },
+    })
+  }
   function noteActions(item: Live<'notes'>) {
     return <>
       <button onClick={() => duplicate(item)}><Copy size={15} /> Duplicate</button>
@@ -192,7 +213,7 @@ export function Workspace({ user, update, leave, expired }: { user: User; update
       {item.data.state === 'active' && <button onClick={() => noteState(item, 'archived')}><Archive size={15} /> Archive</button>}
       {item.data.state !== 'active' && <button onClick={() => noteState(item, 'active')}><ArrowLeft size={15} /> Restore</button>}
       {item.data.state !== 'trash' ? <button className="danger-text" onClick={() => noteState(item, 'trash')}><Trash2 size={15} /> Move to trash</button>
-        : <button className="danger-text" onClick={() => setPrompt({ title: 'Delete note permanently?', text: `Delete “${item.data.title}” and its revision history?`, destructive: true, action: () => { remove('notes', item.id); if (noteId === item.id) setNoteId('') } })}><Trash2 size={15} /> Delete permanently</button>}
+        : <button className="danger-text" onClick={() => confirmDelete([item])}><Trash2 size={15} /> Delete permanently</button>}
     </>
   }
   function changeSelected(items: Live<'notes'>[], change: Partial<Note>, complete: () => void) {
@@ -246,12 +267,14 @@ export function Workspace({ user, update, leave, expired }: { user: User; update
           <section className="notes-pane" id="workspace-explorer" aria-label={viewTitle}>
             <header className="notes-pane-header"><div><h1>{viewTitle}</h1><p>{mapPage ? maps.length + (maps.length === 1 ? ' map' : ' maps') : visibleNotes.length + (visibleNotes.length === 1 ? ' note' : ' notes')}</p></div>
               <div className="explorer-header-tools">
-                {mapPage ? <button className="icon-btn" aria-label="New mind map" title="New mind map" onClick={makeMap}><Plus size={18} /></button> : <button className="icon-btn" aria-label="Import Markdown" title="Import Markdown" onClick={() => localFile.current?.click()}><Upload size={16} /></button>}
+                {view === 'trash' ? <button type="button" className="btn subtle small trash-danger" disabled={visibleNotes.length === 0} onClick={() => confirmDelete(visibleNotes, undefined, true)}>Empty trash</button>
+                  : mapPage ? <button className="icon-btn" aria-label="New mind map" title="New mind map" onClick={makeMap}><Plus size={18} /></button>
+                  : <button className="icon-btn" aria-label="Import Markdown" title="Import Markdown" onClick={() => localFile.current?.click()}><Upload size={16} /></button>}
                 <button type="button" className="icon-btn explorer-collapse" aria-label="Collapse note explorer" title="Collapse note explorer" onClick={toggleExplorer}><PanelLeftClose size={17} /></button>
               </div>
             </header>
             {mapPage ? <div className="explorer-items">{maps.length > 0 ? maps.map(item => <button key={item.id} className={'note-row ' + (mapId === item.id ? 'selected' : '')} onClick={() => setMapId(item.id)}><span className="soft-icon"><Network size={16} /></span><span><strong>{item.data.title}</strong><small>{item.data.nodes.length} nodes</small></span></button>) : <Empty icon={Network} title="No mind maps yet"><button className="btn subtle small" onClick={makeMap}>Create a mind map</button></Empty>}</div>
-              : <NoteExplorer notes={visibleNotes} folders={folders} tags={tags} current={noteId} open={openNote} noteActions={noteActions} bulk={changeSelected} scope={view}
+              : <NoteExplorer notes={visibleNotes} folders={folders} tags={tags} current={noteId} open={openNote} noteActions={noteActions} bulk={changeSelected} deleteNotes={confirmDelete} scope={view}
                 browseRequest={browseRequest} drop={drop} setDrop={setDrop} dropTo={dropTo} openFolder={id => switchView(id ? `folder:${id}` : 'all')}
                 newFolder={folderPrompt} renameFolder={editFolder} deleteFolder={deleteFolder}
                 empty={<Empty icon={view === 'trash' ? Trash2 : view === 'favorites' ? Star : FileText} title={view === 'trash' ? 'Trash is empty' : view === 'favorites' ? 'No favorites yet' : 'No notes here yet'}>{view !== 'trash' && view !== 'archived' && view !== 'favorites' && <button className="btn subtle small" onClick={() => newWorkspaceNote()}>Create a note</button>}</Empty>} />}
@@ -265,7 +288,12 @@ export function Workspace({ user, update, leave, expired }: { user: User; update
             : note ? <NoteDocument key={note.id} note={note} mode={mode} modeChange={setMode} folders={folders} tags={tags} notes={notes}
               onSave={data => save('notes', note.id, data)} onWiki={onWiki} openNote={openNote}
               onBack={() => setNoteId('')} focus={focus} toggleFocus={() => setFocus(!focus)}
-              status={state.status} actions={noteActions(note)} onShare={note.data.state === 'active' ? () => setShareNote(note) : undefined} />
+              status={state.status} actions={noteActions(note)} onShare={note.data.state === 'active' ? () => setShareNote(note) : undefined}
+              trashActions={note.data.state === 'trash' && <div className="trash-note-actions" role="group" aria-label="Trashed note actions">
+                <span>In Trash</span>
+                <button type="button" className="btn subtle small" onClick={() => noteState(note, 'active')}>Restore</button>
+                <button type="button" className="btn subtle small trash-danger" onClick={() => confirmDelete([note])}>Delete permanently</button>
+              </div>} />
             : <div className="editor-start"><FileText size={25} aria-hidden="true" /><h2>{visibleNotes.length ? 'Choose a note' : 'Start writing'}</h2>
               <p>{visibleNotes.length ? 'Open a file from the collection or search across your notebooks.' : 'Create a Markdown note or bring in one from your device.'}</p>
               <div className="editor-start-actions"><button className="btn primary" onClick={() => newWorkspaceNote()}><Plus size={17} /> New note</button>
@@ -279,7 +307,7 @@ export function Workspace({ user, update, leave, expired }: { user: User; update
     {notice && <div className="toast" role="status">{notice}<button className="icon-btn" aria-label="Dismiss message" onClick={() => setNotice('')}><X size={17} /></button></div>}
     {prompt && <Modal title={prompt.title} close={() => setPrompt(null)}><form onSubmit={event => { event.preventDefault(); const value = String(new FormData(event.currentTarget).get('value') ?? '').trim(); if (prompt.label && !value) return; prompt.action(value); setPrompt(null) }}>
       {prompt.text && <p>{prompt.text}</p>}{prompt.label && <label>{prompt.label}<input autoFocus name="value" required defaultValue={prompt.value} maxLength={prompt.label === 'Tag name' ? 80 : 120} /></label>}
-      <div className="dialog-actions"><button className="btn subtle" type="button" onClick={() => setPrompt(null)}>Cancel</button><button className={'btn ' + (prompt.destructive ? 'danger' : 'primary')}>{prompt.destructive ? 'Delete' : prompt.label ? 'Save' : 'Continue'}</button></div>
+      <div className="dialog-actions"><button className="btn subtle" type="button" onClick={() => setPrompt(null)}>Cancel</button><button className={'btn ' + (prompt.destructive ? 'danger' : 'primary')}>{prompt.confirmLabel ?? (prompt.destructive ? 'Delete' : prompt.label ? 'Save' : 'Continue')}</button></div>
     </form></Modal>}
     {palette && <Palette account={user.id} notes={notes} close={() => setPalette(false)} onNote={id => { switchView('all'); openNote(id) }} commands={[
       { label: 'New note', run: () => newWorkspaceNote(), icon: <Plus size={17} /> }, { label: 'New mind map', run: makeMap, icon: <Network size={17} /> },

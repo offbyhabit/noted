@@ -83,6 +83,9 @@ func (s *Server) write(kind string, remove bool) action {
 			s.fail(w, err)
 			return
 		}
+		if kind == "notes" && result.Deleted {
+			s.store.TruncateWAL(r.Context())
+		}
 		s.engine.Notify(i.User.ID)
 		status := 200
 		if input.Base == 0 {

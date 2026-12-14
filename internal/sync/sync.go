@@ -81,6 +81,9 @@ func (e *Engine) Push(ctx context.Context, owner, device string, m storage.Mutat
 		return Result{}, err
 	}
 	if !conflict {
+		if record.Kind == "notes" && record.Deleted {
+			e.Store.TruncateWAL(ctx)
+		}
 		e.Notify(owner)
 	}
 	return result, nil
