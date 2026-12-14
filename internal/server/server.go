@@ -22,6 +22,7 @@ import (
 	"noted/internal/notes"
 	"noted/internal/sessions"
 	"noted/internal/settings"
+	"noted/internal/shares"
 	"noted/internal/storage"
 	syncengine "noted/internal/sync"
 	"noted/internal/tags"
@@ -36,6 +37,8 @@ type Config struct {
 type Server struct {
 	store     storage.Store
 	engine    *syncengine.Engine
+	shares    shares.Store
+	presence  shares.Presence
 	config    Config
 	secure    bool
 	limiter   middleware.Limiter
@@ -53,7 +56,7 @@ func New(ctx context.Context, db *sql.DB, assets fs.FS, cfg Config, log *slog.Lo
 	}
 	cfg.PublicURL = u.Scheme + "://" + u.Host
 	store := storage.Store{DB: db, Domains: map[string]storage.Domain{"notes": notes.Domain, "folders": folders.Domain, "tags": tags.Domain, "mindmaps": mindmaps.Domain, "settings": settings.Domain}}
-	s := &Server{store: store, engine: &syncengine.Engine{Store: store}, config: cfg, secure: u.Scheme == "https", log: log, ctx: ctx, hashSlots: make(chan struct{}, 2)}
+	s := &Server{store: store, engine: &syncengine.Engine{Store: store}, shares: shares.Store{DB: db}, config: cfg, secure: u.Scheme == "https", log: log, ctx: ctx, hashSlots: make(chan struct{}, 2)}
 	if s.dummyHash, err = auth.Hash(uuid.NewString()); err != nil {
 		return nil, err
 	}
@@ -113,6 +116,11 @@ func New(ctx context.Context, db *sql.DB, assets fs.FS, cfg Config, log *slog.Lo
 		r.Delete("/sessions/{id}", s.protected(s.revoke))
 		r.Get("/search", s.protected(s.search))
 		r.Get("/notes/{id}/revisions", s.protected(s.revisions))
+		r.Get("/notes/{id}/share", s.protected(s.shareStatus))
+		r.Put("/notes/{id}/share", s.protected(s.changeShare))
+		r.Delete("/notes/{id}/share", s.protected(s.changeShare))
+		r.Get("/shared/{token}", s.sharedDocument)
+		r.Get("/shared/{token}/events", s.sharedEvents)
 		for kind := range store.Domains {
 			r.Get("/"+kind, s.protected(s.list(kind)))
 			r.Get("/"+kind+"/{id}", s.protected(s.get(kind)))
@@ -137,6 +145,18 @@ func New(ctx context.Context, db *sql.DB, assets fs.FS, cfg Config, log *slog.Lo
 				w.Write(index)
 			})
 		}
+		r.Get("/share/{token}", func(w http.ResponseWriter, r *http.Request) {
+			publicShareHeaders(w)
+			if len(index) == 0 {
+				http.Error(w, "Build the frontend before running the application.", 503)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			if !shares.ValidToken(chi.URLParam(r, "token")) {
+				w.WriteHeader(http.StatusNotFound)
+			}
+			w.Write(index)
+		})
 		r.Get("/assets/*", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 			files.ServeHTTP(w, r)

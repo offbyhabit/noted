@@ -40,7 +40,15 @@ curl --fail http://127.0.0.1:8080/readyz
 
 For a proxy in Docker, connect it to a shared private network and route to the noted service on port 8080. In that configuration the host port mapping can be removed. Route `https://noted.offbyhabit.net` to the service and terminate TLS at the proxy. Preserve the public Host and forward the client IP using an overwritten or correctly appended `X-Forwarded-For` header. Trust the smallest possible proxy network. The application derives cookie security and the allowed request origin from `PUBLIC_URL`.
 
-Disable response buffering and caching for `/api/v1/sync/events`. Keep the proxy stream timeout above the application's 20-second heartbeat. Health checks can access port 8080 directly. Arrange DNS and a certificate for the hostname if and when you want public access. After account setup, set `ALLOW_REGISTRATION=false` and recreate the container using the original volume.
+Disable response buffering and caching for `/api/v1/sync/events` and `/api/v1/shared/<token>/events`. Keep the proxy stream timeout above the 20-second sync heartbeat. The public viewer heartbeat is 12 seconds. Health checks can access port 8080 directly. Arrange DNS and a certificate for the hostname if and when you want public access. After account setup, set `ALLOW_REGISTRATION=false` and recreate the container using the original volume.
+
+## Public sharing and analytics
+
+The app serves read-only links at `/share/<token>` using `PUBLIC_URL`. Owners choose whether to publish the title, the body, and the last edited date. Opening a share reads the latest synced note. Revoking or regenerating a link makes its old address unavailable. Archiving or trashing a note also revokes its link.
+
+Share settings and aggregate counts are stored in `note_shares` in `/data/notes.db`. `note_share_visits` holds recent random page-visit IDs and timestamps so stream reconnects do not increment the lifetime count again. Visits older than 30 days are pruned as the share receives new views. Live viewer counts represent connected pages on the current server process. An abrupt disconnect may remain visible until a heartbeat or proxy timeout detects it. Counts reset on restart, then reconnecting viewers reappear. SQLite's normal backup procedure includes the sharing tables.
+
+Treat share URLs as bearer links. Avoid retaining those paths in proxy access logs, and bypass caching on `/share/` and `/api/v1/shared/`. A database restore can reactivate links that were valid at the time of backup. Review or revoke restored links before reopening public access.
 
 ## Build for AMD64 and ARM64
 

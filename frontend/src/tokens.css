@@ -20,8 +20,8 @@
   --chrome-height: 64px;
   --nav-row: 46px;
   --nav-icon-size: 34px;
-  --sidebar-width: 268px;
-  --explorer-width: 326px;
+  --sidebar-width: 234px;
+  --explorer-width: 302px;
   color: var(--text);
   background: var(--page);
   font-synthesis: none;

@@ -1,14 +1,18 @@
-import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent } from 'react'
-import { ArrowDown, ArrowRight, ArrowUpRight, Cloud, CodeXml, Database, FileText, FolderClosed, GitFork, Laptop, Menu, Moon, Network, Plus, Server, Smartphone, Star, Sun, Wifi, WifiOff, X } from 'lucide-react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
+import { ArrowDown, ArrowRight, ArrowUpRight, Cloud, CodeXml, Database, FileText, FolderClosed, GitFork, Laptop, Link2, Menu, Moon, Network, Plus, Server, Smartphone, Star, Sun, Wifi, WifiOff, X } from 'lucide-react'
+import { gsap } from 'gsap'
+import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { AppearanceSample, appearancePresets, Surface } from './appearance'
 import { EditorBody, Markdown, ModeSwitch } from './Markdown'
 import { NoteDocument } from './NoteDocument'
+import { SharedDocumentView } from './SharedNote'
 import { defaults, download, fileName, newNote, uid, type Appearance, type Live, type Mode, type Note, type User } from './model'
 import { sampleFolders, sampleMap, sampleTags, samples } from './sample'
 import { Empty, Logo } from './ui'
 import { NavigationItem, NoteRow, SyncIndicator } from './workspace-ui'
 
 const MapCanvas = lazy(() => import('./MindMap').then(module => ({ default: module.MapCanvas })))
+gsap.registerPlugin(ScrollTrigger)
 const scenes = [
   { id: 'notes', name: 'Notes', icon: FileText },
   { id: 'maps', name: 'Mind maps', icon: Network },
@@ -65,7 +69,7 @@ function NoteDemo({ initialNote }: { initialNote: string }) {
       <div className="workspace-content">
         <section className="notes-pane" aria-label={title}>
           <header className="notes-pane-header"><div><h2>{title}</h2><p>{visibleNotes.length} {visibleNotes.length === 1 ? 'note' : 'notes'}</p></div><button type="button" className="icon-btn" title="New sample note" aria-label="New sample note" onClick={addNote}><Plus size={18} /></button></header>
-          {visibleNotes.map(item => <NoteRow key={item.id} note={item} selected={item.id === noteId} onClick={() => selectNote(item.id)} />)}
+          {visibleNotes.map(item => <NoteRow key={item.id} note={item} selected={item.id === noteId} onClick={() => selectNote(item.id)} compact />)}
           {!visibleNotes.length && <Empty icon={Star} title="No favorites yet" />}
         </section>
         <section className="document-pane" aria-label="Example note">
@@ -143,14 +147,14 @@ curl --fail https://notes.example.com/readyz
 function WritingDemo() {
   const [mode, setMode] = useState<Mode>(() => matchMedia('(max-width: 510px)').matches ? 'reading' : 'split')
   const [body, setBody] = useState(writingSample)
-  return <Surface appearance={{ ...defaults, theme: 'light', fontSize: 16 }} className="feature-window writing-demo">
+  return <Surface appearance={{ ...defaults, theme: 'dark', fontSize: 16 }} className="feature-window writing-demo">
     <header className="demo-panel-title"><FileText size={17} /><h3>Deployment runbook</h3><ModeSwitch mode={mode} setMode={setMode} /></header>
     <div className="writing-body"><EditorBody mode={mode} body={body} onChange={setBody} /></div>
   </Surface>
 }
 
 function AppearanceDemo() {
-  const featuredPresets = [appearancePresets[0], appearancePresets[1], appearancePresets[3]]
+  const featuredPresets = [appearancePresets[1], appearancePresets[0], appearancePresets[3]]
   const [preset, setPreset] = useState(featuredPresets[0])
   return <div className="appearance-demo">
     <div className="appearance-demo-choices" role="group" aria-label="Preview workspace appearances">
@@ -162,12 +166,27 @@ function AppearanceDemo() {
   </div>
 }
 
+function ShareDemo() {
+  const [full, setFull] = useState(true)
+  const note = samples.find(item => item.id === 'architecture-note')!
+  return <Surface appearance={{ ...defaults, theme: 'dark' }} className="publication-preview">
+    <div className="publication-controls"><span><Link2 size={16} /> Link visibility</span>
+      <div className="segmented" role="group" aria-label="Example link visibility">
+        <button type="button" aria-pressed={full} onClick={() => setFull(true)}>Full note</button>
+        <button type="button" aria-pressed={!full} onClick={() => setFull(false)}>Title only</button>
+      </div>
+    </div>
+    <SharedDocumentView note={{ title: note.data.title, body: full ? note.data.body : undefined }} example />
+  </Surface>
+}
+
 export function Landing({ user, registration }: { user: User | null; registration: boolean }) {
   const [menu, setMenu] = useState(false)
   const [scene, setScene] = useState<Scene>('notes')
-  const [theme, setTheme] = useState<Appearance['theme']>('system')
+  const [theme, setTheme] = useState<Appearance['theme']>('dark')
   const [linkedNote, setLinkedNote] = useState('')
   const menuButton = useRef<HTMLButtonElement>(null)
+  const page = useRef<HTMLDivElement>(null)
   const target = user ? '/app' : registration ? '/register' : '/login'
   const cta = user ? 'Open workspace' : registration ? 'Create account' : 'Sign in'
   const darkPreview = theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
@@ -176,6 +195,21 @@ export function Landing({ user, registration }: { user: User | null; registratio
     maps: 'Drag nodes, draw connections, or open a linked note.',
     sync: 'Try an offline edit on the laptop, then reconnect to update the phone.',
   }
+
+  useLayoutEffect(() => {
+    const motion = gsap.matchMedia(page.current!)
+    motion.add('(prefers-reduced-motion: no-preference)', () => {
+      gsap.timeline({ defaults: { ease: 'power2.out' } })
+        .from('.landing-intro h1 > span', { y: 20, opacity: 0, duration: 0.78, stagger: 0.11, clearProps: 'transform,opacity' })
+        .from('.landing-intro-details', { y: 10, opacity: 0, duration: 0.53, clearProps: 'transform,opacity' }, '-=0.57')
+        .from('.preview-stage', { clipPath: 'inset(0% 0% 13% 0% round 16px)', opacity: 0.7, duration: 0.69, clearProps: 'clipPath,opacity' }, '-=0.35')
+      gsap.from('.share-feature .publication-preview', {
+        scrollTrigger: { trigger: '.share-feature', start: 'top 82%', once: true },
+        y: 20, opacity: 0.55, duration: 0.8, ease: 'power2.out', clearProps: 'transform,opacity',
+      })
+    })
+    return () => motion.revert()
+  }, [])
 
   function preview(event: MouseEvent<HTMLAnchorElement>, next: Scene) {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
@@ -195,7 +229,7 @@ export function Landing({ user, registration }: { user: User | null; registratio
     if (note) openLinkedNote(note.id)
   }
 
-  return <div className="landing">
+  return <div className="landing" ref={page}>
     <a className="skip-link" href="#main">Skip to content</a>
     <header className="landing-nav site-grid" onKeyDown={event => {
       if (event.key === 'Escape' && menu) { setMenu(false); menuButton.current?.focus() }
@@ -205,6 +239,7 @@ export function Landing({ user, registration }: { user: User | null; registratio
         <a href="#workspace" onClick={event => preview(event, 'notes')}>Workspace</a>
         <a href="#writing" onClick={() => setMenu(false)}>Markdown</a>
         <a href="#mind-maps" onClick={() => setMenu(false)}>Mind maps</a>
+        <a href="#sharing" onClick={() => setMenu(false)}>Sharing</a>
         <a href="#self-hosting" onClick={() => setMenu(false)}>Self-hosting</a>
         {!user && registration && <a className="nav-mobile-signin" href="/login">Sign in</a>}
       </nav>
@@ -216,9 +251,9 @@ export function Landing({ user, registration }: { user: User | null; registratio
     </header>
     <main id="main">
       <section className="landing-intro site-grid" aria-labelledby="landing-heading">
-        <h1 id="landing-heading"><span className="intro-line">Everything <span>you think.</span></span><span className="intro-accent">Connected.</span></h1>
+        <h1 id="landing-heading"><span className="intro-line">Write it down.</span><span className="intro-accent">Connect it.</span></h1>
         <div className="landing-intro-details">
-          <p>A workspace for Markdown notes, linked ideas, and visual mind maps. Hosted on your own server.</p>
+          <p>Markdown notes and mind maps in a workspace you host. Share the pages you choose.</p>
           <div className="intro-actions"><a href={target} className="btn primary">{cta}<ArrowRight size={16} /></a><a className="text-link preview-link" href="#workspace">Explore the workspace <ArrowDown size={15} /></a></div>
         </div>
       </section>
@@ -275,9 +310,19 @@ export function Landing({ user, registration }: { user: User | null; registratio
           <h2 id="sync-heading">Your notes,<br />in sync.</h2>
           <p>Your notes sync across devices through your server. Try editing the laptop draft offline, then reconnect to send the changes to the phone.</p>
         </div>
-        <Surface appearance={{ ...defaults, theme: 'light', fontSize: 15 }} className="feature-window">
+        <Surface appearance={{ ...defaults, theme: 'dark', fontSize: 15 }} className="feature-window">
           <SyncDemo onWiki={openNoteByTitle} />
         </Surface>
+      </section>
+
+      <section id="sharing" className="site-feature share-feature" aria-labelledby="sharing-heading">
+        <div className="site-grid share-feature-grid">
+          <div className="feature-intro">
+            <h2 id="sharing-heading">Share a single note.</h2>
+            <p>Send a read-only link to the title or full note. See how many viewers are connected, and turn off access whenever you need to.</p>
+          </div>
+          <ShareDemo />
+        </div>
       </section>
 
       <section id="appearance" className="site-feature appearance-feature site-grid" aria-labelledby="appearance-heading">

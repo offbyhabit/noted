@@ -10,6 +10,7 @@ import (
 	"noted/internal/auth"
 	"noted/internal/middleware"
 	"noted/internal/sessions"
+	"noted/internal/shares"
 	"noted/internal/storage"
 	"noted/internal/users"
 )
@@ -238,6 +239,11 @@ func (s *Server) exportAccount(w http.ResponseWriter, r *http.Request, i session
 		return
 	}
 	result["revisions"] = revisions
+	result["shares"], err = shares.Export(ctx, tx, i.User.ID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
 	if err = tx.Commit(); err != nil {
 		s.fail(w, err)
 		return

@@ -95,12 +95,15 @@ const schema = {
   attributes: { ...defaultSchema.attributes, code: [['className', /^language-./, 'math-inline', 'math-display']] },
 }
 
-export function Markdown({ value, onWiki, className = '' }: { value: string; onWiki?: (name: string) => void; className?: string }) {
+export function Markdown({ value, onWiki, className = '', publicView = false }: { value: string; onWiki?: (name: string) => void; className?: string; publicView?: boolean }) {
   const components = useMemo<Components>(() => ({
     a: ({ href, children }) => href?.startsWith('#note=')
-      ? <button type="button" className="wiki-link" onClick={() => onWiki?.(decodeURIComponent(href.slice(6)))} disabled={!onWiki}>{children}</button>
+      ? publicView ? <span className="public-wiki">{children}</span> : <button type="button" className="wiki-link" onClick={() => onWiki?.(decodeURIComponent(href.slice(6)))} disabled={!onWiki}>{children}</button>
       : href ? <a href={href} target={href.startsWith('#') ? undefined : '_blank'} rel="noopener noreferrer">{children}</a> : <span>{children}</span>,
-    img: ({ src, alt }) => <MarkdownImage key={String(src)} src={src} alt={alt} />,
+    img: ({ src, alt }) => {
+      if (publicView && typeof src === 'string' && !src.startsWith('data:') && new URL(src, location.origin).origin === location.origin) return <span>{alt}</span>
+      return <MarkdownImage key={String(src)} src={src} alt={alt} />
+    },
     pre: ({ node, children }) => {
       const code = node?.children[0]
       if (code?.type === 'element' && Array.isArray(code.properties.className) && code.properties.className.includes('language-mermaid')) {
@@ -109,7 +112,7 @@ export function Markdown({ value, onWiki, className = '' }: { value: string; onW
       }
       return <pre>{children}</pre>
     },
-  }), [onWiki])
+  }), [onWiki, publicView])
   return <div className={'markdown ' + className}><ReactMarkdown
     skipHtml urlTransform={safeUrl} remarkPlugins={[remarkGfm, remarkMath, remarkWiki]}
     rehypePlugins={[[rehypeSanitize, schema], [rehypeKatex, { trust: false, maxExpand: 100, maxSize: 20 }], [rehypeHighlight, { detect: false, plainText: ['mermaid'] }]]}

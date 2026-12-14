@@ -23,6 +23,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "@xyflow/react": "^12.12.1",
     "dompurify": "^3.5.1",
+    "gsap": "^3.15.1",
     "html-to-image": "^1.11.13",
     "idb": "^8.0.4",
     "katex": "^0.19.1",

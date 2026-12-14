@@ -273,7 +273,7 @@ func TestMigrationSettings(t *testing.T) {
 			t.Fatal(err)
 		}
 		db.Close()
-		if foreignKeys != 1 || journal != "wal" || count != 2 {
+		if foreignKeys != 1 || journal != "wal" || count != 3 {
 			t.Fatalf("migration settings: foreign_keys=%d journal=%s applied=%d", foreignKeys, journal, count)
 		}
 	}

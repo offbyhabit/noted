@@ -64,6 +64,25 @@ components:
             - active
             - archived
             - trash
+    ShareStatus:
+      type: object
+      required: [enabled, mode, showUpdated, totalViews, recentViews, live]
+      properties:
+        enabled: { type: boolean }
+        url: { type: string, format: uri, description: Owner-only public link when enabled }
+        mode: { type: string, enum: [full, title] }
+        showUpdated: { type: boolean }
+        totalViews: { type: integer, minimum: 0 }
+        recentViews: { type: integer, minimum: 0, description: Visits in the last seven days }
+        lastViewedAt: { type: integer, minimum: 0 }
+        live: { type: integer, minimum: 0, description: Connected public pages }
+    SharedDocument:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string }
+        body: { type: string, description: Present only when full sharing is enabled }
+        updatedAt: { type: integer, minimum: 0, description: Present only when the owner shows the date }
     Folder:
       type: object
       properties:
@@ -303,6 +322,93 @@ components:
       name: X-Noted-Request
       description: Send the value 1. Browsers must use the configured origin.
 paths:
+  /notes/{id}/share:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      summary: Get sharing settings and viewer stats for a note you own
+      security:
+        - SessionCookie: []
+        - DevelopmentCookie: []
+      responses:
+        '200': &shareStatusResponse
+          description: Owner sharing status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShareStatus' }
+        '401': { description: Sign-in required }
+        '404': { description: Note unavailable }
+    put:
+      summary: Enable sharing, set visibility, or replace the public link
+      security:
+        - SessionCookie: []
+          SameOriginRequest: []
+        - DevelopmentCookie: []
+          SameOriginRequest: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode]
+              properties:
+                mode: { type: string, enum: [full, title] }
+                showUpdated: { type: boolean, default: false }
+                regenerate: { type: boolean, default: false }
+      responses:
+        '200': *shareStatusResponse
+        '403': { description: Origin verification failed }
+        '404': { description: Active note unavailable }
+        '422': { description: Invalid sharing mode }
+    delete:
+      summary: Revoke a link and retain aggregate analytics
+      security:
+        - SessionCookie: []
+          SameOriginRequest: []
+        - DevelopmentCookie: []
+          SameOriginRequest: []
+      responses:
+        '200': *shareStatusResponse
+        '403': { description: Origin verification failed }
+        '404': { description: Note unavailable }
+  /shared/{token}:
+    get:
+      summary: Read the fields published through a public note link
+      security: []
+      parameters:
+        - &shareTokenParameter
+          name: token
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' }
+      responses:
+        '200':
+          description: Shared note fields
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SharedDocument' }
+        '404': { description: Share unavailable }
+  /shared/{token}/events:
+    get:
+      summary: Open a public viewer stream
+      security: []
+      parameters:
+        - *shareTokenParameter
+        - name: visit
+          in: query
+          required: true
+          description: Random UUIDv4 reused for reconnects from this page
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Event stream with presence counts, document refresh notices, and revocation notices
+          content:
+            text/event-stream:
+              schema: { type: string }
+        '403': { description: Cross-site stream denied }
+        '404': { description: Share or visit identifier unavailable }
+        '503': { description: Viewer stream capacity reached }
   /auth/config:
     get:
       summary: Get registration policy

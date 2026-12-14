@@ -1,0 +1,188 @@
+package shares
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/base64"
+	"time"
+
+	"noted/internal/storage"
+)
+
+type Store struct {
+	DB *sql.DB
+}
+
+type Settings struct {
+	Mode        string `json:"mode"`
+	ShowUpdated bool   `json:"showUpdated"`
+	Regenerate  bool   `json:"regenerate,omitempty"`
+}
+
+type Status struct {
+	Enabled      bool   `json:"enabled"`
+	Token        string `json:"-"`
+	URL          string `json:"url,omitempty"`
+	Mode         string `json:"mode"`
+	ShowUpdated  bool   `json:"showUpdated"`
+	TotalViews   int64  `json:"totalViews"`
+	RecentViews  int64  `json:"recentViews"`
+	LastViewedAt int64  `json:"lastViewedAt,omitempty"`
+	Live         int    `json:"live"`
+}
+
+type Document struct {
+	Title     string  `json:"title"`
+	Body      *string `json:"body,omitempty"`
+	UpdatedAt int64   `json:"updatedAt,omitempty"`
+}
+
+type Version struct {
+	Note, Share int64
+}
+
+const activeShare = ` FROM note_shares s JOIN notes n ON n.owner=s.owner AND n.id=s.note_id
+	WHERE s.token=? AND json_extract(n.data,'$.state')='active'`
+
+func ValidToken(token string) bool {
+	if len(token) != base64.RawURLEncoding.EncodedLen(32) {
+		return false
+	}
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(token)
+	return err == nil && len(raw) == 32
+}
+
+func load(ctx context.Context, q storage.Queryer, owner, id string) (Status, error) {
+	var status Status
+	err := q.QueryRowContext(ctx, `SELECT coalesce(s.token,''), coalesce(s.mode,'full'), coalesce(s.show_updated,0),
+		coalesce(s.total_views,0), coalesce(s.last_viewed_at,0),
+		(SELECT count(*) FROM note_share_visits v WHERE v.owner=n.owner AND v.note_id=n.id AND v.viewed_at>=?)
+		FROM notes n LEFT JOIN note_shares s ON s.owner=n.owner AND s.note_id=n.id
+		WHERE n.owner=? AND n.id=?`, time.Now().Add(-7*24*time.Hour).UnixMilli(), owner, id).
+		Scan(&status.Token, &status.Mode, &status.ShowUpdated, &status.TotalViews, &status.LastViewedAt, &status.RecentViews)
+	status.Enabled = status.Token != ""
+	return status, err
+}
+
+func (s Store) Status(ctx context.Context, owner, id string) (Status, error) {
+	return load(ctx, s.DB, owner, id)
+}
+
+// Update applies settings, enabling a fresh link if none exists. A nil settings value revokes the link.
+func (s Store) Update(ctx context.Context, owner, id string, settings *Settings) (Status, string, error) {
+	if settings != nil && settings.Mode != "full" && settings.Mode != "title" {
+		return Status{}, "", storage.ErrInvalid
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return Status{}, "", err
+	}
+	defer tx.Rollback()
+	previous, err := load(ctx, tx, owner, id)
+	if err != nil {
+		return Status{}, "", err
+	}
+	if settings == nil {
+		_, err = tx.ExecContext(ctx, "UPDATE note_shares SET token=NULL,generation=generation+1 WHERE owner=? AND note_id=? AND token IS NOT NULL", owner, id)
+	} else {
+		token := previous.Token
+		if token == "" || settings.Regenerate {
+			var secret [32]byte
+			rand.Read(secret[:])
+			token = base64.RawURLEncoding.EncodeToString(secret[:])
+		}
+		var result sql.Result
+		result, err = tx.ExecContext(ctx, `INSERT INTO note_shares(owner,note_id,token,mode,show_updated)
+			SELECT owner,id,?,?,? FROM notes WHERE owner=? AND id=? AND json_extract(data,'$.state')='active'
+			ON CONFLICT(owner,note_id) DO UPDATE SET token=excluded.token, mode=excluded.mode,
+			show_updated=excluded.show_updated, generation=note_shares.generation+1`, token, settings.Mode, settings.ShowUpdated, owner, id)
+		if err == nil {
+			var count int64
+			count, err = result.RowsAffected()
+			if err == nil && count == 0 {
+				err = storage.ErrMissing
+			}
+		}
+	}
+	if err != nil {
+		return Status{}, "", err
+	}
+	status, err := load(ctx, tx, owner, id)
+	if err == nil {
+		err = tx.Commit()
+	}
+	return status, previous.Token, err
+}
+
+func (s Store) Document(ctx context.Context, token string) (Document, error) {
+	var doc Document
+	err := s.DB.QueryRowContext(ctx, `SELECT json_extract(n.data,'$.title'),
+		CASE WHEN s.mode='full' THEN json_extract(n.data,'$.body') ELSE NULL END,
+		CASE WHEN s.show_updated THEN n.updated_at ELSE 0 END`+activeShare, token).
+		Scan(&doc.Title, &doc.Body, &doc.UpdatedAt)
+	return doc, err
+}
+
+func (s Store) Version(ctx context.Context, token string) (Version, error) {
+	var version Version
+	err := s.DB.QueryRowContext(ctx, "SELECT n.revision,s.generation"+activeShare, token).Scan(&version.Note, &version.Share)
+	return version, err
+}
+
+// RecordVisit counts a display once across stream reconnects and retains only recent visit IDs.
+func (s Store) RecordVisit(ctx context.Context, token, visit string) (Version, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return Version{}, err
+	}
+	defer tx.Rollback()
+	var owner, id string
+	var version Version
+	if err := tx.QueryRowContext(ctx, "SELECT s.owner,s.note_id,n.revision,s.generation"+activeShare, token).
+		Scan(&owner, &id, &version.Note, &version.Share); err != nil {
+		return Version{}, err
+	}
+	now := time.Now()
+	result, err := tx.ExecContext(ctx, `INSERT INTO note_share_visits(owner,note_id,visit,viewed_at)
+		VALUES(?,?,?,?) ON CONFLICT DO NOTHING`, owner, id, visit, now.UnixMilli())
+	if err != nil {
+		return Version{}, err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return Version{}, err
+	}
+	if count > 0 {
+		if _, err := tx.ExecContext(ctx, `UPDATE note_shares SET total_views=total_views+1,last_viewed_at=?
+			WHERE owner=? AND note_id=?`, now.UnixMilli(), owner, id); err != nil {
+			return Version{}, err
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM note_share_visits WHERE owner=? AND note_id=? AND viewed_at<?",
+			owner, id, now.Add(-30*24*time.Hour).UnixMilli()); err != nil {
+			return Version{}, err
+		}
+	}
+	return version, tx.Commit()
+}
+
+// Export includes sharing preferences and aggregates without exporting active bearer links.
+func Export(ctx context.Context, tx *sql.Tx, owner string) ([]map[string]any, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT note_id, token IS NOT NULL, mode, show_updated, total_views, coalesce(last_viewed_at,0)
+		FROM note_shares WHERE owner=? ORDER BY note_id`, owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	results := []map[string]any{}
+	for rows.Next() {
+		var id string
+		var status Status
+		if err := rows.Scan(&id, &status.Enabled, &status.Mode, &status.ShowUpdated, &status.TotalViews, &status.LastViewedAt); err != nil {
+			return nil, err
+		}
+		results = append(results, map[string]any{"noteId": id, "enabled": status.Enabled, "mode": status.Mode, "showUpdated": status.ShowUpdated,
+			"totalViews": status.TotalViews, "lastViewedAt": status.LastViewedAt})
+	}
+	return results, rows.Err()
+}

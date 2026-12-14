@@ -1,10 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type CSSProperties, type ReactNode } from 'react'
-import { Archive, ArrowLeft, ChevronDown, ChevronRight, Cloud, CloudCheck, CloudOff, Command, Copy, Download, FileText, FolderClosed, FolderPlus, History, ChevronUp, LogOut, Maximize2, Network, PanelLeft, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Star, Tag, UserRound, Trash2, Upload, WifiOff, X } from 'lucide-react'
+import { Archive, ArrowLeft, ChevronDown, ChevronRight, Cloud, CloudCheck, CloudOff, Command, Copy, Download, FileText, FolderClosed, FolderPlus, FolderTree, History, ChevronUp, LogOut, Maximize2, Network, PanelLeft, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Star, Tag, UserRound, Trash2, Upload, WifiOff, X } from 'lucide-react'
 import { api } from './api'
 import { Account } from './Account'
 import { AppearanceSettings, defaultLocalAppearance, Surface, validLocalAppearance } from './appearance'
 import { NoteDocument } from './NoteDocument'
 import { NoteExplorer } from './NoteExplorer'
+import { ShareDialog } from './ShareDialog'
 import { defaultPaneLayout, useDevicePreference, validPaneLayout } from './device-preferences'
 import { NavigationItem, PaneResizer, SyncIndicator } from './workspace-ui'
 import { defaults, download, fileName, newNote, recordKey, uid, type Appearance, type Data, type Entry, type Kind, type Live, type MindMap, type Mode, type Mutation, type Note, type User } from './model'
@@ -43,6 +44,8 @@ export function Workspace({ user, update, leave, expired }: { user: User; update
   const [conflicts, setConflicts] = useState(false)
   const [prompt, setPrompt] = useState<Prompt | null>(null)
   const [history, setHistory] = useState<Live<'notes'> | null>(null)
+  const [shareNote, setShareNote] = useState<Live<'notes'> | null>(null)
+  const [browseRequest, setBrowseRequest] = useState(0)
   const [notice, setNotice] = useState('')
   const [settings, setSettings] = useState<'appearance' | 'account'>('appearance')
   const [closedFolders, setClosedFolders] = useState<string[]>([])
@@ -209,15 +212,18 @@ export function Workspace({ user, update, leave, expired }: { user: User; update
     <a className="skip-link" href="#workspace-main">Skip to workspace</a>
     {mobileNav && <button className="sidebar-overlay" onClick={() => setMobileNav(false)} aria-label="Close navigation" />}
     <aside className="workspace-sidebar" id="workspace-navigation">
-      <div className="sidebar-brand"><Logo /><button className="icon-btn sidebar-collapse" title="Collapse navigation" aria-label="Collapse navigation" onClick={() => toggleNavigation()}><PanelLeft size={17} /></button><button className="icon-btn sidebar-mobile-close" aria-label="Close navigation" onClick={() => setMobileNav(false)}><X size={19} /></button></div>
-      <button className="workspace-search" onClick={() => setPalette(true)}><Search size={16} /><span>Search notes</span><kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd></button>
-      <button className="btn primary new-note" onClick={() => newWorkspaceNote()}><Plus size={17} /> New note</button>
+      <div className="sidebar-brand"><Logo /><button className="icon-btn sidebar-collapse" title={collapsed ? 'Expand navigation' : 'Collapse navigation'} aria-label={collapsed ? 'Open navigation' : 'Collapse navigation'} aria-expanded={!collapsed} onClick={toggleNavigation}><PanelLeft size={17} /></button><button className="icon-btn sidebar-mobile-close" aria-label="Close navigation" onClick={() => setMobileNav(false)}><X size={19} /></button></div>
+      <button className="workspace-search" title="Search and commands" aria-label="Search notes" onClick={() => setPalette(true)}><Search size={17} /><span>Search notes</span><kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd></button>
+      <button className="btn primary new-note" title="New note" aria-label="New note" onClick={() => newWorkspaceNote()}><Plus size={19} /><span>New note</span></button>
       <nav aria-label="Workspace navigation" className="workspace-nav">
         {navigation.map(([id, label, Icon, tone]) => <NavigationItem key={id} icon={Icon} tone={tone} selected={view === id} onClick={() => switchView(id)} onDragOver={id === 'all' ? event => { event.preventDefault(); setDrop('all') } : undefined} onDragLeave={() => setDrop('')} onDrop={id === 'all' ? event => dropTo(event, '') : undefined} data-drop={id === 'all' && drop === 'all'}>{label}</NavigationItem>)}
+        <div className="rail-notebooks"><NavigationItem icon={FolderTree} tone="neutral" selected={view.startsWith('folder:')} onClick={() => { switchView('all'); setBrowseRequest(value => value + 1); if (explorerCollapsed) toggleExplorer() }}>Browse notebooks</NavigationItem></div>
+        <div className="sidebar-library">
         <div className="sidebar-heading"><span>Notebooks</span><button className="icon-btn" title="New notebook" aria-label="New notebook" onClick={() => folderPrompt('')}><FolderPlus size={16} /></button></div>
         {folderRows()}
         <div className="sidebar-heading"><span>Tags</span><button className="icon-btn" title="New tag" aria-label="New tag" onClick={tagPrompt}><Plus size={16} /></button></div>
         {tags.map(tag => <div key={tag.id} className={'sidebar-folder tag-row ' + (view === 'tag:' + tag.id ? 'selected' : '')}><button className="sidebar-folder-title" onClick={() => switchView(`tag:${tag.id}`)}><Tag size={15} /><span>{tag.data.name}</span></button><ContextMenu label={'Tag actions for ' + tag.data.name}><button onClick={() => editTag(tag)}>Rename</button><button className="danger-text" onClick={() => deleteTag(tag)}>Delete tag</button></ContextMenu></div>)}
+        </div>
       </nav>
       <div className="sidebar-footer">
         <NavigationItem icon={Settings} tone="neutral" selected={settingsPage} onClick={() => switchView('settings')}>Settings</NavigationItem>
@@ -232,7 +238,7 @@ export function Workspace({ user, update, leave, expired }: { user: User; update
       <PaneResizer label="Resize navigation" controls="workspace-navigation" min={180} max={390} value={layout.navigationWidth} resize={navigationWidth => setLayout(current => ({ ...current, navigationWidth }))} />
     </aside>
     <div className="workspace-main" id="workspace-main" tabIndex={-1}>
-      <header className="workspace-top"><button className="icon-btn open-sidebar" aria-label="Open navigation" onClick={() => { if (innerWidth <= 780) setMobileNav(true); else toggleNavigation() }}><PanelLeft size={19} /></button><button type="button" className="icon-btn open-explorer" title="Show note explorer" aria-label="Show note explorer" onClick={toggleExplorer}><PanelLeftOpen size={17} /></button><span>{settingsPage ? 'Settings' : viewTitle}</span>
+      <header className="workspace-top"><button className="icon-btn open-sidebar" aria-label="Open navigation" onClick={() => { if (innerWidth <= 780) setMobileNav(true); else toggleNavigation() }}><PanelLeft size={19} /></button><button type="button" className="icon-btn open-explorer" title="Show note explorer" aria-label="Show note explorer" onClick={toggleExplorer}><PanelLeftOpen size={17} /></button><div className="mobile-brand"><Logo /></div><span className="workspace-location">{settingsPage ? 'Settings' : viewTitle}</span>
         <button className="icon-btn mobile-search" aria-label="Search and commands" onClick={() => setPalette(true)}><Search size={19} /></button><button className="icon-btn mobile-sync" title={state.status} aria-label={state.status} onClick={() => setConflicts(true)}><StatusIcon size={18} /></button></header>
       {!state.ready ? <Empty icon={Cloud} title="Opening your workspace…" /> : settingsPage ? <div className="settings-page"><h1>Settings</h1><div className="settings-tabs" role="group" aria-label="Settings section"><button aria-pressed={settings === 'appearance'} onClick={() => setSettings('appearance')}>Appearance</button><button aria-pressed={settings === 'account'} onClick={() => setSettings('account')}>Account</button></div>
         {settings === 'appearance' ? <AppearanceSettings value={appearance} local={localAppearance} saveLocal={saveLocalAppearance} save={(value: Appearance) => quietly('settings', 'appearance', value)} /> : <Account user={user} update={update} leave={leave} pending={state.pending} localExport={() => client.localExport()} clearLocal={() => client.clearLocal()} />}</div>
@@ -246,6 +252,8 @@ export function Workspace({ user, update, leave, expired }: { user: User; update
             </header>
             {mapPage ? <div className="explorer-items">{maps.length > 0 ? maps.map(item => <button key={item.id} className={'note-row ' + (mapId === item.id ? 'selected' : '')} onClick={() => setMapId(item.id)}><span className="soft-icon"><Network size={16} /></span><span><strong>{item.data.title}</strong><small>{item.data.nodes.length} nodes</small></span></button>) : <Empty icon={Network} title="No mind maps yet"><button className="btn subtle small" onClick={makeMap}>Create a mind map</button></Empty>}</div>
               : <NoteExplorer notes={visibleNotes} folders={folders} tags={tags} current={noteId} open={openNote} noteActions={noteActions} bulk={changeSelected} scope={view}
+                browseRequest={browseRequest} drop={drop} setDrop={setDrop} dropTo={dropTo} openFolder={id => switchView(id ? `folder:${id}` : 'all')}
+                newFolder={folderPrompt} renameFolder={editFolder} deleteFolder={deleteFolder}
                 empty={<Empty icon={view === 'trash' ? Trash2 : view === 'favorites' ? Star : FileText} title={view === 'trash' ? 'Trash is empty' : view === 'favorites' ? 'No favorites yet' : 'No notes here yet'}>{view !== 'trash' && view !== 'archived' && view !== 'favorites' && <button className="btn subtle small" onClick={() => newWorkspaceNote()}>Create a note</button>}</Empty>} />}
             <PaneResizer label="Resize note explorer" controls="workspace-explorer" min={210} max={490} value={layout.explorerWidth} resize={explorerWidth => setLayout(current => ({ ...current, explorerWidth }))} />
           </section>
@@ -257,8 +265,13 @@ export function Workspace({ user, update, leave, expired }: { user: User; update
             : note ? <NoteDocument key={note.id} note={note} mode={mode} modeChange={setMode} folders={folders} tags={tags} notes={notes}
               onSave={data => save('notes', note.id, data)} onWiki={onWiki} openNote={openNote}
               onBack={() => setNoteId('')} focus={focus} toggleFocus={() => setFocus(!focus)}
-              status={state.status} actions={noteActions(note)} />
-            : <Empty icon={FileText} title={visibleNotes.length ? 'Open a note' : 'Create your first note'}><p>{visibleNotes.length ? 'Choose a note from the list to read or edit it.' : 'Start a Markdown note or import one from your device.'}</p><button className="btn primary" onClick={() => newWorkspaceNote()}><Plus size={17} /> New note</button></Empty>}
+              status={state.status} actions={noteActions(note)} onShare={note.data.state === 'active' ? () => setShareNote(note) : undefined} />
+            : <div className="editor-start"><FileText size={25} aria-hidden="true" /><h2>{visibleNotes.length ? 'Choose a note' : 'Start writing'}</h2>
+              <p>{visibleNotes.length ? 'Open a file from the collection or search across your notebooks.' : 'Create a Markdown note or bring in one from your device.'}</p>
+              <div className="editor-start-actions"><button className="btn primary" onClick={() => newWorkspaceNote()}><Plus size={17} /> New note</button>
+                {visibleNotes.length ? <button className="btn subtle" onClick={() => setPalette(true)}><Search size={15} /> Find a note</button> : <button className="btn subtle" onClick={() => localFile.current?.click()}><Upload size={15} /> Import a file</button>}
+              </div>
+            </div>}
           </section>
         </div>}
     </div>
@@ -279,6 +292,7 @@ export function Workspace({ user, update, leave, expired }: { user: User; update
         : activeConflicts.map(([key, item]) => <ConflictCard key={key} item={item} latestLocal={state.conflictDrafts[key]} resolve={choice => { void client.resolve(key, choice).catch(capture) }} />)}
       <div className="dialog-actions"><button className="btn subtle" onClick={() => void client.localExport().then(result => download('noted-local-changes.json', JSON.stringify(result, null, 2), 'application/json')).catch(capture)}><Download size={16} /> Export local cache</button></div>
     </Modal>}
+    {shareNote && <ShareDialog key={shareNote.id} id={shareNote.id} title={shareNote.data.title} account={user.id} close={() => setShareNote(null)} />}
     {history && <Revisions account={user.id} note={history} close={() => setHistory(null)} restore={entry => { const current = notes.find(item => item.id === entry.id); if (current) quietly('notes', entry.id, { ...current.data, title: entry.data.title, body: entry.data.body }); setHistory(null) }} />}
   </Surface>
 }

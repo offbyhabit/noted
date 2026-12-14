@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, FolderClosed, GitFork, ListTree, Maximize2, Minimize2, Plus, Star, Tag, X } from 'lucide-react'
+import { ArrowLeft, FolderClosed, GitFork, Link2, ListTree, Maximize2, Minimize2, Plus, Star, Tag, X } from 'lucide-react'
 import { EditorBody, ModeSwitch, wikiTitles } from './Markdown'
 import { EditorView } from '@codemirror/view'
 import { applyMarkdown, documentHeadings, FormatToolbar } from './editor-tools'
@@ -8,10 +8,10 @@ import { SyncIndicator } from './workspace-ui'
 import type { Live, Mode, Note } from './model'
 import { ContextMenu } from './ui'
 
-export function NoteDocument({ note, mode, modeChange, folders, tags, notes, onSave, onWiki, openNote, onBack, focus, toggleFocus, status, actions }: {
+export function NoteDocument({ note, mode, modeChange, folders, tags, notes, onSave, onWiki, openNote, onBack, focus, toggleFocus, status, actions, onShare }: {
   note: Live<'notes'>; mode: Mode; modeChange: (mode: Mode) => void; folders: Live<'folders'>[]; tags: Live<'tags'>[]; notes: Live<'notes'>[]
   onSave: (note: Note) => Promise<void>; onWiki: (title: string) => void; openNote: (id: string) => void
-  onBack: () => void; focus: boolean; toggleFocus: () => void; status?: SyncStatus; actions?: ReactNode
+  onBack: () => void; focus: boolean; toggleFocus: () => void; status?: SyncStatus; actions?: ReactNode; onShare?: () => void
 }) {
   const [draft, setDraft] = useState<Note | null>(null)
   const [tagMenu, setTagMenu] = useState(false)
@@ -52,6 +52,7 @@ export function NoteDocument({ note, mode, modeChange, folders, tags, notes, onS
         <button className={'icon-btn ' + (data.favorite ? 'favorite-mark' : '')} aria-label={data.favorite ? 'Remove favorite' : 'Add favorite'} title={data.favorite ? 'Remove favorite' : 'Add favorite'} onClick={() => edit({ favorite: !data.favorite })}><Star size={18} /></button>
         <button className="icon-btn document-tool" title="Outline and backlinks" aria-label="Outline and backlinks" aria-expanded={outline} onClick={() => setOutline(!outline)}><ListTree size={17} /></button>
         <button className="icon-btn focus-toggle" title={focus ? 'Exit focus mode' : 'Distraction-free writing'} aria-label={focus ? 'Exit focus mode' : 'Distraction-free writing'} onClick={toggleFocus}>{focus ? <Minimize2 size={18} /> : <Maximize2 size={18} />}</button>
+        {onShare && <button className="icon-btn document-share" title="Share note" aria-label="Share note" onClick={onShare}><Link2 size={17} /></button>}
         {actions && <ContextMenu label="Note actions" className="note-actions">{actions}</ContextMenu>}
       </div>
     </div>

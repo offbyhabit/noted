@@ -20,7 +20,7 @@ export type PaneLayout = {
   navigationCollapsed: boolean
   explorerCollapsed: boolean
 }
-export const defaultPaneLayout: PaneLayout = { navigationWidth: 268, explorerWidth: 326, navigationCollapsed: false, explorerCollapsed: false }
+export const defaultPaneLayout: PaneLayout = { navigationWidth: 234, explorerWidth: 302, navigationCollapsed: false, explorerCollapsed: false }
 export function validPaneLayout(value: unknown): value is PaneLayout {
   if (!value || typeof value !== 'object') return false
   const layout = value as PaneLayout

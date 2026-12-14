@@ -5,6 +5,7 @@ import '@fontsource-variable/inter'
 import './styles.css'
 import './workspace.css'
 import './public.css'
+import './sharing.css'
 import { api, ApiError } from './api'
 import { Logo } from './ui'
 import type { User } from './model'
@@ -12,6 +13,7 @@ import type { User } from './model'
 const Landing = lazy(() => import('./Landing').then(module => ({ default: module.Landing })))
 const AuthPreview = lazy(() => import('./AuthPreview').then(module => ({ default: module.AuthPreview })))
 const Workspace = lazy(() => import('./Workspace').then(module => ({ default: module.Workspace })))
+const SharedNote = lazy(() => import('./SharedNote').then(module => ({ default: module.SharedNote })))
 function App() {
   const route = location.pathname
   const [user, setUser] = useState<User | null>(null)
@@ -83,5 +85,6 @@ function AuthForm({ registering, registration, current, onAuth }: { registering:
     <Suspense fallback={<div className="theme auth-art" data-scheme="dark" aria-hidden="true" />}><AuthPreview /></Suspense>
   </main>
 }
-if ('serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register('/sw.js').catch(() => {})
-createRoot(document.getElementById('root')!).render(<App />)
+const share = /^\/share\/([^/]+)\/?$/.exec(location.pathname)
+if (!share && 'serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register('/sw.js').catch(() => {})
+createRoot(document.getElementById('root')!).render(share ? <Suspense fallback={<Loading />}><SharedNote token={share[1]} /></Suspense> : <App />)

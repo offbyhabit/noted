@@ -8,21 +8,22 @@ type Tone = 'neutral' | 'blue' | 'amber' | 'lavender' | 'green' | 'teal' | 'red'
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement>
 
 export function NavigationItem({ icon: Icon, tone = 'neutral', selected, children, ...props }: ButtonProps & {
-  icon: LucideIcon; tone?: Tone; selected: boolean
+  icon: LucideIcon; tone?: Tone; selected: boolean; children: string
 }) {
-  return <button type="button" className={'sidebar-nav-btn' + (selected ? ' selected' : '')} aria-current={selected ? 'page' : undefined} {...props}>
+  return <button type="button" className={'sidebar-nav-btn' + (selected ? ' selected' : '')} title={children} aria-label={children} aria-current={selected ? 'page' : undefined} {...props}>
     <span className="nav-icon" data-tone={tone}><Icon size={18} /></span><span className="nav-label">{children}</span>
   </button>
 }
 
 const noteDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
-export function NoteRow({ note, selected, category, tag, ...props }: ButtonProps & { note: Live<'notes'>; selected: boolean; category?: string; tag?: string }) {
-  const description = note.data.body.split('\n').find(line => line.trim())?.replace(/^#+\s*/, '') || 'Empty note'
-  return <button type="button" className={'note-row' + (selected ? ' selected' : '')} aria-current={selected ? 'true' : undefined} {...props}>
+export function NoteRow({ note, selected, category, tag, compact = false, ...props }: ButtonProps & { note: Live<'notes'>; selected: boolean; category?: string; tag?: string; compact?: boolean }) {
+  const title = note.data.title || 'Untitled note'
+  const description = compact ? '' : (note.data.body.slice(0, 260).split('\n').find(line => line.trim())?.replace(/^#+\s*/, '') || 'Empty note')
+  return <button type="button" className={'note-row' + (selected ? ' selected' : '') + (compact ? ' note-row-compact' : '')} title={title} aria-current={selected ? 'true' : undefined} {...props}>
     <span className="note-row-icon" aria-hidden="true"><FileText size={16} /></span>
     <span className="note-row-content">
-      <span className="note-row-title"><strong>{note.data.title || 'Untitled note'}</strong>{note.data.favorite && <Star className="favorite-mark" aria-label="Favorite" size={12} />}</span>
-      <small>{description}</small>
+      <span className="note-row-title"><strong>{title}</strong>{note.data.favorite && <Star className="favorite-mark" aria-label="Favorite" size={11} />}</span>
+      {description && <small>{description}</small>}
       <span className="note-row-meta">
         {(category || tag) && <span className="note-row-classification">{category}{category && tag && <span aria-hidden="true"> · </span>}{tag}</span>}
         {note.updatedAt > 0 && <time dateTime={new Date(note.updatedAt).toISOString()}>{noteDate.format(note.updatedAt)}</time>}
