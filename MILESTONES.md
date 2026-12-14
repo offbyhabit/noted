@@ -11,6 +11,7 @@ Resume at the first milestone without a verified production deployment. Apply th
 - Reviewed application boundaries in [ARCHITECTURE.md](ARCHITECTURE.md). No schema or API changes for M0.
 - Tested the operator command and authenticated smoke workflow against an isolated local application with registration closed. The Go tests, race detector, vet, and govulncheck passed again with the command added.
 - The initial Alpine runtime scan flagged high-severity BusyBox and OpenSSL findings. The correction uses the static Go binary in a minimal runtime image. Its built-in health command retains the database readiness check.
+- The first successful image scan coincided with a browser test timing failure. The guest received link revocation before the owner received the replacement link. The test now waits for the owner's confirmation and still verifies revocation and the replacement URL.
 - Candidate CI, immutable release SHA, production rollout, and post-deployment results are pending.
 
 ## Later milestones

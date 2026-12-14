@@ -261,6 +261,7 @@ test('public links respect visibility, track connected viewers, and revoke acces
     await dialog.getByRole('button', { name: 'Regenerate link' }).click()
     await dialog.getByRole('button', { name: 'Replace link' }).click()
     await expect(a.getByRole('heading', { name: 'This note is unavailable.' })).toBeVisible()
+    await expect(dialog.getByRole('status')).toHaveText('New link created.')
     const replacement = await dialog.getByRole('textbox', { name: 'Public link' }).inputValue()
     expect(replacement).not.toEqual(link)
     await a.goto(replacement)
