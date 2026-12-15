@@ -178,7 +178,7 @@ test('guest synchronization preview displays what has reached the other device',
   await expect(page.getByRole('tabpanel', { name: 'Notes' }).getByRole('textbox', { name: 'Note title' })).toHaveValue('Service architecture')
 })
 
-test('appearance overrides OS theme and guards custom colors', async ({ page }) => {
+test('appearance overrides and native search diagnostics', async ({ page }, testInfo) => {
   await page.emulateMedia({ colorScheme: 'light' })
   await register(page, 'appearance')
   await page.locator('.sidebar-footer').getByRole('button', { name: 'Settings', exact: true }).click()
@@ -197,6 +197,31 @@ test('appearance overrides OS theme and guards custom colors', async ({ page }) 
   await page.locator('.sidebar-footer').getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('button', { name: 'Reset to defaults', exact: true }).click()
   await expect(page.locator('.workspace-sidebar')).toHaveCSS('background-color', 'rgb(246, 247, 249)')
+
+  await test.step('Search diagnostics track native search results on desktop and mobile', async () => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await writeNote(page, 'Café replication', 'Connection retry strategy for databases')
+    await page.keyboard.press('Control+k')
+    const search = page.getByRole('textbox', { name: 'Search notes and commands' })
+    await search.fill('cafe repli')
+    await expect(page.getByRole('dialog', { name: 'Search and commands' }).getByRole('button', { name: /Café replication/ })).toBeVisible()
+    await search.fill('Search diagnostics')
+    await page.getByRole('button', { name: 'Search diagnostics', exact: true }).click()
+    const diagnostics = page.getByRole('region', { name: 'Search diagnostics' })
+    await expect(diagnostics.getByText('Ready', { exact: true })).toBeVisible()
+    await expect(diagnostics.getByText('Indexed notes', { exact: true }).locator('..').locator('dd')).toHaveText('1')
+    await expect(diagnostics.getByText('Last query latency').locator('..').locator('dd')).toContainText('ms')
+    await page.screenshot({ path: testInfo.outputPath('search-diagnostics-desktop-dark.png') })
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.emulateMedia({ colorScheme: 'light' })
+    await diagnostics.getByRole('button', { name: 'Refresh' }).click()
+    await expect(diagnostics.getByRole('button', { name: 'Refresh' })).toBeEnabled()
+    await expect(diagnostics.getByText('Pending index changes').locator('..').locator('dd')).toHaveText('0')
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+    await page.screenshot({ path: testInfo.outputPath('search-diagnostics-mobile-light.png') })
+  })
 })
 
 test('the collapsed rail opens the notebook tree and notes can move between groups', async ({ page }) => {

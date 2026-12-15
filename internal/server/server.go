@@ -21,6 +21,7 @@ import (
 	"noted/internal/mindmaps"
 	"noted/internal/notes"
 	"noted/internal/postgresdb"
+	"noted/internal/search"
 	"noted/internal/sessions"
 	"noted/internal/settings"
 	"noted/internal/shares"
@@ -34,10 +35,12 @@ type Config struct {
 	PublicURL      string
 	Registration   bool
 	TrustedProxies string
+	Search         search.Config
 }
 type Server struct {
 	store     storage.Store
 	engine    *syncengine.Engine
+	searcher  *search.Engine
 	shares    shares.Store
 	presence  shares.Presence
 	config    Config
@@ -68,6 +71,8 @@ func New(ctx context.Context, db *postgresdb.Database, assets fs.FS, cfg Config,
 		}
 		s.limiter.Trusted = append(s.limiter.Trusted, network)
 	}
+	s.searcher = search.New(db.DB, cfg.Search)
+	go s.searcher.Run(ctx)
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler { return middleware.Headers(s.secure, next) })
 	r.Use(func(next http.Handler) http.Handler { return middleware.Recover(log, next) })
@@ -116,6 +121,7 @@ func New(ctx context.Context, db *postgresdb.Database, assets fs.FS, cfg Config,
 		r.Delete("/sessions", s.protected(s.revokeAll))
 		r.Delete("/sessions/{id}", s.protected(s.revoke))
 		r.Get("/search", s.protected(s.search))
+		r.Get("/search/diagnostics", s.protected(s.searchDiagnostics))
 		r.Get("/notes/{id}/revisions", s.protected(s.revisions))
 		r.Get("/notes/{id}/share", s.protected(s.shareStatus))
 		r.Put("/notes/{id}/share", s.protected(s.changeShare))

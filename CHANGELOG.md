@@ -1,5 +1,11 @@
 # Changelog
 
+## M2 · Native search
+
+- Added Unicode-aware BM25 note search with exact IDs, prefix matching, and folder, tag, and favorite filters.
+- Added authenticated search diagnostics, an exact float32 cosine index, and reproducible benchmarks.
+- Reused the committed PostgreSQL synchronization log to refresh indexes after edits, tag changes, and deletions.
+
 ## M1 · PostgreSQL
 
 - Added pgx-backed GORM persistence, versioned PostgreSQL migrations, and per-account synchronization counters.

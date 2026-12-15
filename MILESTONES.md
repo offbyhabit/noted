@@ -44,6 +44,51 @@ Resume at the first milestone without a verified production deployment. Apply th
 - The [automatic Silicon deployment](https://offbyhabit.net/deployments/857cdb6d-515d-4649-a569-6374e0e29f7c) reached Healthy. The production container reported the exact SHA and an active connection using the ordinary noted role. The PostgreSQL service uses a persistent Docker volume and the Silicon environment network.
 - A production PostgreSQL dump restored into an isolated database. Post-deployment checks verified authentication, readiness, indexed search, Markdown, sync, sharing analytics, fixture cleanup, and share revocation.
 
+The evidence follow-up [`8a092e7`](https://github.com/offbyhabit/noted/commit/8a092e79184609dac24faff55ffdc6e84a4066e3) passed [CI](https://github.com/offbyhabit/noted/actions/runs/49630302730), reached [Healthy in Silicon](https://offbyhabit.net/deployments/27e89707-3621-49ae-829e-a7fa71764f5a), and passed the authenticated smoke again.
+
+## M2 · Native Go search
+
+**Release candidate.** Native weighted BM25 serves active note search through the existing API. It indexes titles, Markdown, and tag names, preserves technical identifiers, and supports exact matches, prefixes, pagination, and folder, tag, and favorite filters. The command palette prioritizes server-ranked results and retains cached note search for offline use.
+
+- Index refresh consumes the committed per-account synchronization log inside a read-only repeatable-read transaction. Search revalidates the owner, active state, and revision against PostgreSQL before returning records. There is no database migration. The previous PostgreSQL text index is retained for compatible rollback.
+- Account-scoped indexes evict idle partitions at capacity, reconstruct from PostgreSQL, and invalidate their bounded ranking caches after relevant changes. **Settings → Search** reports index size, memory budget, query latency, cache activity, pending changes, and refresh failures.
+- PostgreSQL regression tests cover cache invalidation on tag rename, trash and restore, permanent deletion, restart reconstruction, account isolation, and authoritative stale-revision rejection. Index tests cover exact identifier namespaces, deterministic cosine results, and memory and residency limits.
+- Exact vectors and graph, node, and chunk identifier namespaces are available as native Go primitives. Active production search has no embedding or knowledge graph index yet. The per-workspace default estimate is 32 MiB. A larger collection may require a larger budget. Browsing and editing remain available when a workspace exceeds its search budget.
+
+### Native index benchmarks
+
+The fixture uses short synthetic technical notes with distinct service identifiers, 137 team terms, shared tags, and one deterministic normalized 128-dimensional vector per entry. The lexical query is `team41 gateway` and returns at most 20 entries. Vector search retrieves 20 exact neighbors. The concurrent benchmark uses six workers with 90% searches and 10% revision updates on existing terms. PostgreSQL, HTTP, and caches are outside these measurements.
+
+Commands run on Linux AMD64 with Go 1.27.5, six logical CPUs on an Intel Core i5-9400F, and 15.5 GiB of RAM.
+
+```sh
+go test -run '^$' -bench '^BenchmarkIndexes$' -benchtime=1s -count=1 ./internal/search
+NOTED_BENCH_HEAP=1 go test -run '^TestIndexRetainedHeap$' -v ./internal/search
+```
+
+| Entries | Operation | p50 | p95 | p99 | Allocations/op | Bytes/op |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | Exact ID | 73 ns | 177 ns | 263 ns | 0 | 0 |
+| 1,000 | Lexical | 3.04 µs | 3.64 µs | 7.15 µs | 10 | 760 |
+| 1,000 | Vector | 127 µs | 134 µs | 142 µs | 3 | 1,016 |
+| 1,000 | Concurrent | 3.29 µs | 59.8 µs | 125 µs | 15 | 963 |
+| 10,000 | Exact ID | 137 ns | 235 ns | 507 ns | 0 | 0 |
+| 10,000 | Lexical | 29.6 µs | 39.8 µs | 74.5 µs | 23 | 16,288 |
+| 10,000 | Vector | 1.27 ms | 1.41 ms | 1.95 ms | 3 | 1,016 |
+| 10,000 | Concurrent | 32.3 µs | 352 µs | 1.26 ms | 26 | 14,941 |
+| 100,000 | Exact ID | 188 ns | 302 ns | 511 ns | 0 | 0 |
+| 100,000 | Lexical | 420 µs | 491 µs | 656 µs | 32 | 124,672 |
+| 100,000 | Vector | 13.1 ms | 13.7 ms | 14.6 ms | 3 | 1,016 |
+| 100,000 | Concurrent | 610 µs | 2.76 ms | 5.74 ms | 34 | 112,494 |
+
+| Entries | Build time | Entries/s | Lexical estimate | Vector estimate | Combined retained Go heap | Build allocations |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 22.0 ms | 45,409 | 5.38 MiB | 0.61 MiB | 5.07 MiB | 65,836 |
+| 10,000 | 219 ms | 45,734 | 53.9 MiB | 9.20 MiB | 49.8 MiB | 653,549 |
+| 100,000 | 2.07 s | 48,411 | 540 MiB | 75.6 MiB | 447 MiB | 6,515,651 |
+
+Latency percentiles use up to 4,096 observations per operation, with every eighth operation sampled under concurrency. The 100,000-entry vector run had 91 samples, so its tail figure is approximate. Heap measurements compare live Go allocations after garbage collection around both indexes, including the lexical dictionary. Real Markdown corpora, memory limits, and concurrent write patterns will produce different results.
+
 ## Later milestones
 
-M2–M9 are queued in [ROADMAP.md](ROADMAP.md).
+M3–M9 are queued in [ROADMAP.md](ROADMAP.md).

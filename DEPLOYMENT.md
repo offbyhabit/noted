@@ -30,6 +30,8 @@ The runtime image contains the static noted binary and trust roots. Use `docker 
 | `MIGRATION_DATABASE_URL` | Optional PostgreSQL URL for the role that owns the schema |
 | `DB_MAX_OPEN` | Maximum pooled connections, defaults to 12 |
 | `DB_MAX_IDLE` | Maximum idle connections, defaults to the smaller of four and `DB_MAX_OPEN` |
+| `SEARCH_INDEX_MIB` | Estimated lexical index budget across resident accounts in MiB, defaults to 128 |
+| `SEARCH_RESIDENT_ACCOUNTS` | Maximum resident account indexes, defaults to four, which gives each workspace a 32 MiB estimated index budget |
 | `PORT` | `8080` |
 | `BIND_ADDRESS` | Compose-only host bind address, default `127.0.0.1` |
 | `HOST_PORT` | Compose-only published port, default `8080` |
@@ -47,6 +49,9 @@ curl --fail http://127.0.0.1:8080/readyz
 For a proxy in Docker, connect it to a shared private network and route to the noted service on port 8080. In that configuration the host port mapping can be removed. Route `https://noted.offbyhabit.net` to the service and terminate TLS at the proxy. Preserve the public Host and forward the client IP using an overwritten or correctly appended `X-Forwarded-For` header. Trust the smallest possible proxy network. The application derives cookie security and the allowed request origin from `PUBLIC_URL`.
 
 Disable response buffering and caching for `/api/v1/sync/events` and `/api/v1/shared/<token>/events`. Keep the proxy stream timeout above the 20-second sync heartbeat. The public viewer heartbeat is 12 seconds. Health checks can access port 8080 directly. Arrange DNS and a certificate for the hostname if and when you want public access. After account setup, set `ALLOW_REGISTRATION=false` and recreate the container using the original volume.
+
+
+Search indexes rebuild from PostgreSQL and require no separate volume or backup. Size the application container for index reconstruction, Go heap overhead, query memory, and other application work as well as the configured estimate. A workspace over its index budget can still open and edit notes. Its search diagnostic reports the limit. Increase `SEARCH_INDEX_MIB` or reduce `SEARCH_RESIDENT_ACCOUNTS` to provide a larger per-workspace budget.
 
 ## Public sharing and analytics
 
@@ -91,11 +96,11 @@ python3 scripts/smoke-release.py https://noted.offbyhabit.net \
   release-smoke@example.test < "$smoke_password_file"
 ```
 
-The script checks liveness, database readiness, anonymous access denial, authenticated session identity, a synced Markdown fixture, private share state, fixture removal, and session revocation. It identifies its requests as `noted-release-smoke/1.0` and writes only to the smoke account. Deletion retains the ordinary sync metadata so the account's cursors remain valid.
+The script checks liveness, database readiness, anonymous access denial, authenticated session identity, a synced Markdown fixture, native search and diagnostics, private share state, fixture removal, and session revocation. It identifies its requests as `noted-release-smoke/1.0` and writes only to the smoke account. Deletion retains the ordinary sync metadata so the account's cursors remain valid.
 
 ### Compatible rollback
 
-Record the last healthy SHA and the corresponding Silicon deployment before promotion. If the replacement fails readiness or smoke, use Silicon's **Deploy** dialog with the bound GitHub source and the previous full SHA. Verify that deployment reaches **Healthy**, uses the original volume, and passes the same smoke check. Follow with a corrective commit on a candidate branch and promote it through CI. Keep Git history intact.
+Record the last healthy SHA and the corresponding Silicon deployment before promotion. If the replacement fails readiness or smoke, use Silicon's **Deploy** dialog with the bound GitHub source and the previous full SHA. Verify that deployment reaches **Healthy**, uses the original volume, and passes the smoke script from that revision. Follow with a corrective commit on a candidate branch and promote it through CI. Keep Git history intact.
 
 An application-only rollback requires schema and data compatibility. The release's migration runbook governs recovery across incompatible schema changes. When restoring a backup, keep the current volume intact so writes accepted after the backup can be recovered.
 

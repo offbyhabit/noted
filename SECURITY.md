@@ -16,6 +16,8 @@ Each account has its own IndexedDB database. An authenticated session check sele
 
 Permanent note deletion removes the payload, revisions, search entries, and associated share records from queryable data. Sync tombstones and mutation receipts preserve the information needed for offline devices to catch up. PostgreSQL reclaims obsolete row storage through vacuum. Older WAL, backups, exports, filesystem snapshots, and device copies may retain the payload. Protect the database and its backups with storage access controls and encryption where available.
 
+Search and its diagnostics use the account derived from the authenticated session. In-memory search indexes hold derived terms and account-scoped metadata. Result caches hold ranked IDs and revisions for the one account and index generation. Search rechecks source ownership, active state, and revision in the same read-only database snapshot before returning private notes. The application uses bounded search requests, index budgets, and account eviction. Standard logs omit search text, indexed terms, and cached IDs.
+
 ## Release security
 
 Candidate workflows have read-only repository permissions and use disposable test data. The release gates cover Go and npm dependencies, repository history, and high and critical findings in the runtime image. Keep credentials out of Git and runner logs. The public GitHub workflow has access only to build-time inputs. Silicon's GitHub integration holds its own deployment credentials.

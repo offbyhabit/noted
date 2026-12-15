@@ -1,9 +1,12 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"noted/internal/middleware"
@@ -106,16 +109,53 @@ func (s *Server) revisions(w http.ResponseWriter, r *http.Request, i sessions.Id
 	middleware.JSON(w, 200, result)
 }
 func (s *Server) search(w http.ResponseWriter, r *http.Request, i sessions.Identity) {
-	query := r.URL.Query().Get("q")
-	if len(query) > 400 {
-		s.fail(w, storage.ErrInvalid)
+	query := r.URL.Query()
+	filter := search.Filter{Folder: query.Get("folder"), Tag: query.Get("tag")}
+	if filter.Folder != "" && !storage.ValidID(filter.Folder) || filter.Tag != "" && !storage.ValidID(filter.Tag) {
+		s.searchFailure(w, search.ErrQueryLimit)
 		return
 	}
-	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
-	records, err := search.Notes(r.Context(), s.store.DB.DB, i.User.ID, query, limit(r), max(offset, 0))
+	if value := query.Get("favorite"); value != "" {
+		favorite, err := strconv.ParseBool(value)
+		if err != nil {
+			s.searchFailure(w, search.ErrQueryLimit)
+			return
+		}
+		filter.Favorite = &favorite
+	}
+	offset, _ := strconv.Atoi(query.Get("offset"))
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	records, err := s.searcher.Notes(ctx, i.User.ID, query.Get("q"), filter, limit(r), max(offset, 0))
 	if err != nil {
-		s.fail(w, err)
+		s.searchFailure(w, err)
 		return
 	}
 	middleware.JSON(w, 200, records)
+}
+
+func (s *Server) searchDiagnostics(w http.ResponseWriter, r *http.Request, i sessions.Identity) {
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	result, err := s.searcher.Diagnostics(ctx, i.User.ID)
+	if err != nil {
+		s.searchFailure(w, err)
+		return
+	}
+	middleware.JSON(w, 200, result)
+}
+
+func (s *Server) searchFailure(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return
+	case errors.Is(err, search.ErrQueryLimit):
+		middleware.Error(w, 422, "The search query, filters, or page are outside the supported limits.")
+	case errors.Is(err, search.ErrMemoryLimit):
+		middleware.Error(w, 503, "This workspace exceeds its search index memory limit.")
+	case errors.Is(err, search.ErrBusy), errors.Is(err, context.DeadlineExceeded):
+		middleware.Error(w, 503, "Search is temporarily busy. Try again in a moment.")
+	default:
+		s.fail(w, err)
+	}
 }

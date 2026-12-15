@@ -12,7 +12,7 @@ npm --prefix frontend run build
 PUBLIC_URL=http://localhost:8080 ALLOW_REGISTRATION=true go run ./cmd/noted
 ```
 
-Open <http://localhost:8080>. Create an account, then create a note or import one or more Markdown files from the notes pane. Use Ctrl/Cmd+K to search and run commands. Ctrl/Cmd+Alt+N starts a new note. To use the Vite development server, run `npm --prefix frontend run dev` and set the Go process's `PUBLIC_URL` to `http://localhost:5173`.
+Open <http://localhost:8080>. Create an account, then create a note or import one or more Markdown files from the notes pane. Use Ctrl/Cmd+K to search and run commands. Settings → Search shows how the server index is performing for your workspace. Ctrl/Cmd+Alt+N starts a new note. To use the Vite development server, run `npm --prefix frontend run dev` and set the Go process's `PUBLIC_URL` to `http://localhost:5173`.
 
 ## Workspace
 

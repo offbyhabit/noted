@@ -1186,7 +1186,8 @@ paths:
           schema: *id002
   /search:
     get:
-      summary: Search active note titles and Markdown with SQLite FTS5
+      summary: Search active notes by identifier, title, Markdown, and tag name
+      description: Results are ranked with weighted BM25 and support normalized exact and prefix matches.
       security:
         - SessionCookie: []
         - DevelopmentCookie: []
@@ -1211,6 +1212,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '503':
+          description: The server search index is busy or the account exceeds its memory budget.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '500':
           description: Internal server error
           content:
@@ -1221,16 +1228,71 @@ paths:
         - name: q
           in: query
           required: true
-          schema: *id001
+          schema: {type: string, maxLength: 400}
         - *id007
         - name: offset
           in: query
           required: false
-          schema: *id003
+          schema: {type: integer, minimum: 0, maximum: 10000}
+        - name: folder
+          in: query
+          schema: {type: string, format: uuid}
+        - name: tag
+          in: query
+          schema: {type: string, format: uuid}
+        - name: favorite
+          in: query
+          schema: {type: boolean}
         - name: X-Noted-Account
           in: header
           required: false
           schema: *id002
+  /search/diagnostics:
+    get:
+      summary: Read the authenticated workspace's native search diagnostics
+      description: Index estimates and query counters describe the current process and reset when an index is evicted or the server restarts.
+      security:
+        - SessionCookie: []
+        - DevelopmentCookie: []
+      parameters:
+        - name: X-Noted-Account
+          in: header
+          required: false
+          schema: *id002
+      responses:
+        '200':
+          description: Index status and measured search activity for this account.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, enum: [cold, ready, limited, error]}
+                  documents: {type: integer, minimum: 0}
+                  terms: {type: integer, minimum: 0}
+                  graphNodes: {type: integer, minimum: 0}
+                  vectors: {type: integer, minimum: 0}
+                  memoryBytes: {type: integer, minimum: 0}
+                  memoryLimitBytes: {type: integer, minimum: 0}
+                  queryLatencyMs: {type: number, minimum: 0}
+                  queries: {type: integer, minimum: 0}
+                  cacheHits: {type: integer, minimum: 0}
+                  cacheHitRate: {type: number, minimum: 0, maximum: 1}
+                  documentsPerSecond: {type: number, minimum: 0}
+                  pendingChanges: {type: integer, minimum: 0}
+                  refreshFailures: {type: integer, minimum: 0}
+        '401':
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Search index is busy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /notes:
     get:
       summary: List notes

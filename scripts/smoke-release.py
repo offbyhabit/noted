@@ -48,11 +48,13 @@ def smoke(origin, email, password):
         if request("GET", health) != {"ok": True}:
             raise ValueError(f"Unexpected response from {health}")
     request("GET", "/api/v1/notes", expected=401)
+    request("GET", "/api/v1/search/diagnostics", expected=401)
     request("POST", "/api/v1/auth/login", payload={"email": email, "password": password})
     note_id = str(uuid.uuid4())
     note_path = "/api/v1/notes/" + note_id
     device = str(uuid.uuid4())
     revision = None
+    search_path = "/api/v1/search?" + urllib.parse.urlencode({"q": note_id})
     try:
         identity = request("GET", "/api/v1/auth/me")
         if identity["email"] != email:
@@ -71,6 +73,12 @@ def smoke(origin, email, password):
         read = request("GET", note_path)
         if read["revision"] != revision or read["data"]["body"] != body:
             raise ValueError("Persisted note content or revision did not match the fixture")
+        hits = request("GET", search_path)
+        if not any(hit["id"] == note_id and hit["revision"] == revision for hit in hits):
+            raise ValueError("Search did not find the committed fixture")
+        diagnostics = request("GET", "/api/v1/search/diagnostics")
+        if diagnostics["status"] != "ready" or diagnostics["documents"] < 1:
+            raise ValueError("The smoke account search index is unavailable")
         if request("GET", note_path + "/share")["enabled"]:
             raise ValueError("The new smoke note is unexpectedly public")
     finally:
@@ -80,6 +88,8 @@ def smoke(origin, email, password):
                 if not removed["deleted"]:
                     raise ValueError("The release smoke fixture was not removed")
                 request("GET", note_path, expected=404)
+                if any(hit["id"] == note_id for hit in request("GET", search_path)):
+                    raise ValueError("Search still returns the removed fixture")
         finally:
             request("POST", "/api/v1/auth/logout", expected=204)
     request("GET", "/api/v1/auth/me", expected=401)
@@ -108,7 +118,7 @@ def main():
     except (ValueError, urllib.error.URLError, TimeoutError, KeyError) as exc:
         print("Release smoke failed:", exc, file=sys.stderr)
         return 1
-    print("Readiness, authentication, note sync, ownership, cleanup, and logout checks passed.")
+    print("Readiness, authentication, note sync, search, isolation, cleanup, and logout checks passed.")
     return 0
 
 
