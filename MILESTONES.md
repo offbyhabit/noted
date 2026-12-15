@@ -34,13 +34,15 @@ Resume at the first milestone without a verified production deployment. Apply th
 
 ## M1 · PostgreSQL persistence
 
-**In progress.** The application now uses pgx and GORM on the PostgreSQL branch. Versioned migrations define relational ownership, JSONB payloads, and an indexed temporary search implementation. Account locks and counters serialize change sequence assignment through commit.
+**Deployed and verified.** The application uses pgx and GORM against PostgreSQL. Versioned migrations define relational ownership, JSONB payloads, and an indexed temporary search implementation. Account locks and counters serialize change sequence assignment through commit.
 
 - Go tests, race detection, vet, govulncheck, six frontend unit tests, and 12 browser scenarios passed against isolated PostgreSQL.
 - Importer integration tests verified rollback on a bad source row, active session compatibility, original Markdown, public links, analytics, idempotency, and resuming from an existing client cursor. The concurrency test covered an independent account, a rolled-back change, and consecutive committed sequences.
 - A production SQLite backup passed integrity and foreign-key checks and restored into an isolated directory. Its detached copy then passed the dry run and a committed import into an isolated PostgreSQL database.
-- The stock PostgreSQL images flagged high or critical findings. The release uses the Alpine-based image and replaces its Go privilege helper with the pinned Alpine `su-exec` package. The release scan covers the application, database, and migration tool images.
-- Production still uses SQLite. Final candidate CI, the write pause, import, Silicon rollout, and production smoke checks are pending.
+- The stock PostgreSQL images flagged high or critical findings. The release uses the Alpine-based image with the pinned Alpine `su-exec` package. The application, database, and migration tool images passed their high and critical scans.
+- The release [`9b5a63e5b481e5a027feb0e7c1ced24dd0bc2972`](https://github.com/offbyhabit/noted/commit/9b5a63e5b481e5a027feb0e7c1ced24dd0bc2972) passed [GitHub Actions](https://github.com/offbyhabit/noted/actions/runs/49628261534). The production SQLite app was stopped through Silicon before the final verified snapshot, dry run, and transactional import. The original SQLite volume and final snapshot are retained.
+- The [automatic Silicon deployment](https://offbyhabit.net/deployments/857cdb6d-515d-4649-a569-6374e0e29f7c) reached Healthy. The production container reported the exact SHA and an active connection using the ordinary noted role. The PostgreSQL service uses a persistent Docker volume and the Silicon environment network.
+- A production PostgreSQL dump restored into an isolated database. Post-deployment checks verified authentication, readiness, indexed search, Markdown, sync, sharing analytics, fixture cleanup, and share revocation.
 
 ## Later milestones
 
