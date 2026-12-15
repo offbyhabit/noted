@@ -1,15 +1,15 @@
 # noted.
 
-noted is a self-hosted notebook for Markdown, linked notes, and interactive mind maps. Install one container with a persistent SQLite volume. Every account has a separate workspace.
+noted is a self-hosted notebook for Markdown, linked notes, and interactive mind maps. Run the application with a private PostgreSQL database. Every account has a separate workspace.
 
 ## Run locally
 
-Install Go 1.26 or later and Node.js 24 or later. Use a current patched Go release.
+Install a patched Go 1.26 or later and Node.js 24 or later. Set `DATABASE_URL` for a local PostgreSQL database owned by a dedicated application role. The app applies its versioned SQL migrations at startup.
 
 ```sh
 npm --prefix frontend ci
 npm --prefix frontend run build
-PUBLIC_URL=http://localhost:8080 DATA_DIR=./data ALLOW_REGISTRATION=true go run ./cmd/noted
+PUBLIC_URL=http://localhost:8080 ALLOW_REGISTRATION=true go run ./cmd/noted
 ```
 
 Open <http://localhost:8080>. Create an account, then create a note or import one or more Markdown files from the notes pane. Use Ctrl/Cmd+K to search and run commands. Ctrl/Cmd+Alt+N starts a new note. To use the Vite development server, run `npm --prefix frontend run dev` and set the Go process's `PUBLIC_URL` to `http://localhost:5173`.
@@ -31,6 +31,8 @@ The server compares revision numbers. When both devices edit the same record, th
 
 ## Tests
 
+Set `NOTED_TEST_DATABASE_URL` to a disposable PostgreSQL database whose role can create schemas. Go integration tests create isolated schemas and skip when the variable is absent. The browser suite uses the disposable database and requires the variable.
+
 ```sh
 go test ./...
 go test -race ./...
@@ -47,11 +49,11 @@ npm run e2e
 
 The REST OpenAPI definition is served at `/api/v1/openapi.yaml`. See [deployment](DEPLOYMENT.md) for Silicon WebUI, reverse proxy, and backup instructions and [security](SECURITY.md) for the storage and account model.
 
-With a local Docker image built, run `bash tests/container-persistence.sh noted:local` to verify that a session and note survive container replacement using a disposable named volume.
+With a local Docker image built, run `bash tests/container-persistence.sh noted:local` to verify that a session and note survive container replacement using a disposable PostgreSQL volume. The same test also restores a PostgreSQL dump and verifies that the restored session and note still work.
 
 ## Limits
 
-- Deploy one application process per local SQLite volume. Browser accounts are independent, with individual workspaces and no shared notebooks.
+- Deploy one application process with a PostgreSQL database. Browser accounts are independent, with individual workspaces and no shared notebooks.
 - Search indexes active notes. Archive and Trash remain accessible through their own views.
 - Transient draft state and pending edits are local to a browser profile. Access to a fresh offline tab requires reconnecting to validate the session. Browser storage deletion clears pending changes.
 - Account export is JSON. Markdown export retains the original text. Mind maps export JSON and PNG.

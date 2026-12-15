@@ -3,14 +3,22 @@ services:
     build:
       context: .
     image: noted:local
+    depends_on:
+      postgres:
+        condition: service_healthy
     environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL for the noted PostgreSQL role}
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:-}
+      DB_MAX_OPEN: ${DB_MAX_OPEN:-12}
+      DB_MAX_IDLE: ${DB_MAX_IDLE:-4}
       PUBLIC_URL: ${PUBLIC_URL:-https://noted.offbyhabit.net}
       ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-false}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${HOST_PORT:-8080}:8080"
-    volumes:
-      - noted_data:/data
+    networks:
+      - edge
+      - database
     restart: unless-stopped
     stop_grace_period: 20s
     read_only: true
@@ -18,5 +26,32 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+
+  postgres:
+    image: noted-postgres:18.7
+    build:
+      context: .
+      dockerfile: docker/postgres/Dockerfile
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Set POSTGRES_ADMIN_PASSWORD}
+      NOTED_DB_PASSWORD: ${NOTED_DB_PASSWORD:?Set NOTED_DB_PASSWORD}
+    healthcheck:
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=noted", "--dbname=noted"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./docker/postgres/init-noted.sh:/docker-entrypoint-initdb.d/01-noted.sh:ro
+    networks:
+      - database
+    restart: unless-stopped
+
 volumes:
-  noted_data:
+  postgres_data:
+
+networks:
+  edge:
+  database:
+    internal: true

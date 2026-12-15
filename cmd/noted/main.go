@@ -7,13 +7,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
 
+	"noted/internal/postgresdb"
 	"noted/internal/server"
-	"noted/internal/storage"
 	"noted/webui"
 )
 
@@ -46,14 +45,28 @@ func checkReadiness(port string) error {
 	return nil
 }
 
+func databaseConfig() (postgresdb.Config, error) {
+	config := postgresdb.Config{URL: os.Getenv("DATABASE_URL"), MigrationURL: os.Getenv("MIGRATION_DATABASE_URL")}
+	var err error
+	config.MaxOpen, err = strconv.Atoi(env("DB_MAX_OPEN", "12"))
+	if err != nil || config.MaxOpen < 1 || config.MaxOpen > 100 {
+		return config, errors.New("DB_MAX_OPEN must be between 1 and 100")
+	}
+	config.MaxIdle, err = strconv.Atoi(env("DB_MAX_IDLE", strconv.Itoa(min(4, config.MaxOpen))))
+	if err != nil || config.MaxIdle < 0 || config.MaxIdle > config.MaxOpen {
+		return config, errors.New("DB_MAX_IDLE must be between 0 and DB_MAX_OPEN")
+	}
+	return config, nil
+}
+
 func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	dir := env("DATA_DIR", "./data")
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	dbConfig, err := databaseConfig()
+	if err != nil {
 		return err
 	}
-	db, err := storage.Open(ctx, filepath.Join(dir, "notes.db"))
+	db, err := postgresdb.Open(ctx, dbConfig)
 	if err != nil {
 		return err
 	}
@@ -95,10 +108,18 @@ func main() {
 		err = run(log)
 	case os.Args[1] == "ready" && len(os.Args) == 2:
 		err = checkReadiness(env("PORT", "8080"))
+	case os.Args[1] == "migrate-schema" && len(os.Args) == 2:
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+		err = postgresdb.Migrate(ctx, env("MIGRATION_DATABASE_URL", os.Getenv("DATABASE_URL")))
 	case os.Args[1] == "create-user":
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		err = createUser(ctx, filepath.Join(env("DATA_DIR", "./data"), "notes.db"), os.Args[2:], os.Stdin)
+		var config postgresdb.Config
+		config, err = databaseConfig()
+		if err == nil {
+			err = createUser(ctx, config, os.Args[2:], os.Stdin)
+		}
 	default:
 		err = errors.New("unknown noted command")
 	}

@@ -9,12 +9,12 @@ import (
 	"strings"
 
 	"noted/internal/auth"
-	"noted/internal/storage"
+	"noted/internal/postgresdb"
 	"noted/internal/users"
 )
 
 // createUser provisions an ordinary account using the operator's database access.
-func createUser(ctx context.Context, database string, args []string, input io.Reader) error {
+func createUser(ctx context.Context, config postgresdb.Config, args []string, input io.Reader) error {
 	flags := flag.NewFlagSet("create-user", flag.ContinueOnError)
 	email := flags.String("email", "", "account email")
 	name := flags.String("name", "", "display name")
@@ -46,19 +46,12 @@ func createUser(ctx context.Context, database string, args []string, input io.Re
 	if err != nil {
 		return err
 	}
-	info, err := os.Stat(database)
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
-		return errors.New("create-user requires an existing noted database file")
-	}
-	db, err := storage.Open(ctx, database)
+	db, err := postgresdb.Open(ctx, config)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	tx, err := db.BeginTx(ctx, nil)
+	tx, err := db.Begin(ctx, nil)
 	if err != nil {
 		return err
 	}

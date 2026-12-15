@@ -38,6 +38,22 @@ jobs:
           npm --prefix frontend test
           npm --prefix frontend audit
           npm --prefix frontend run build
+      - name: Start isolated PostgreSQL
+        run: |
+          docker build --pull -f docker/postgres/Dockerfile -t noted-postgres:test .
+          docker run --detach --name noted-postgres-ci --publish 127.0.0.1::5432 \
+            -e POSTGRES_USER=noted_test -e POSTGRES_PASSWORD=local_ci_fixture \
+            -e POSTGRES_DB=noted_test noted-postgres:test
+          port=$(docker port noted-postgres-ci 5432/tcp | cut -d: -f2)
+          for attempt in {1..75}; do
+            if docker exec noted-postgres-ci pg_isready -q -h 127.0.0.1 -U noted_test -d noted_test; then
+              echo "NOTED_TEST_DATABASE_URL=postgres://noted_test:local_ci_fixture@127.0.0.1:$port/noted_test?sslmode=disable" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs noted-postgres-ci
+          exit 1
       - name: Go tests, race detector, vet, and vulnerability check
         run: |
           go test ./...
@@ -73,17 +89,25 @@ jobs:
             zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
             git --redact=100 --log-opts=HEAD /repo
       - name: Validate Compose and build the release image
+        env:
+          DATABASE_URL: postgres://noted:example_fixture@postgres:5432/noted?sslmode=disable
+          POSTGRES_ADMIN_PASSWORD: compose_validation_fixture
+          NOTED_DB_PASSWORD: example_fixture
         run: |
           docker compose config --quiet
           docker build --pull --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "noted:$GITHUB_SHA" .
+          docker build --pull --target migration-tool -t "noted-migration:$GITHUB_SHA" .
+          docker build --pull -f docker/postgres/Dockerfile -t "noted-postgres:$GITHUB_SHA" .
       - name: Check startup, container health, and durable storage
-        run: bash tests/container-persistence.sh "noted:$GITHUB_SHA"
-      - name: Scan the release image
+        run: bash tests/container-persistence.sh "noted:$GITHUB_SHA" "noted-postgres:$GITHUB_SHA"
+      - name: Scan the application, migration tool, and database images
         run: |
-          docker image save -o "$RUNNER_TEMP/noted.tar" "noted:$GITHUB_SHA"
-          docker run --rm -v "$RUNNER_TEMP/noted.tar:/image.tar:ro" \
-            aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
-            image --input /image.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1
+          for image in noted noted-migration noted-postgres; do
+            docker image save -o "$RUNNER_TEMP/image.tar" "$image:$GITHUB_SHA"
+            docker run --rm -v "$RUNNER_TEMP/image.tar:/image.tar:ro" \
+              aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+              image --input /image.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --no-progress
+          done
 
   verified:
     name: Release candidate verified

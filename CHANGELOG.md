@@ -1,5 +1,11 @@
 # Changelog
 
+## M1 · PostgreSQL
+
+- Added pgx-backed GORM persistence, versioned PostgreSQL migrations, and per-account synchronization counters.
+- Added a read-only SQLite import tool with a transactional dry run, row and content verification, and sequence preservation.
+- Added the private PostgreSQL service and extended release checks to cover persistence after container recreation and a PostgreSQL restore.
+
 ## M0.1 · Markdown editing and rendering
 
 - Live renders inactive GFM tables and code blocks, shows interactive tasks, and reveals the source as you edit.

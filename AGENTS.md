@@ -8,11 +8,11 @@
 ## Conventions
 
 - React and TypeScript live in frontend. Go domain packages live in internal. The HTTP entry point is cmd/noted.
-- SQLite is authoritative. Keep SQL parameterized and writes transactional. Every domain query uses the authenticated account ID.
+- PostgreSQL is authoritative. Use GORM for routine persistence and parameterized SQL for complex queries. Keep account mutations and their sync records in one transaction.
 - Store Markdown verbatim. Never execute raw HTML. Keep runtime assets local.
 - Synchronization uses server revisions, durable mutation IDs, and account-specific IndexedDB databases. Preserve both versions on conflict.
-- Production runs one process with one persistent local SQLite volume. Set PUBLIC_URL to the exact public origin and trust only configured proxy CIDRs.
-- Public sharing uses explicit owner actions, opaque links, and a separate read-only surface. Keep share settings and view analytics in SQLite, and keep current viewer presence in the application process.
+- Production runs one application process and a private PostgreSQL service. Set PUBLIC_URL to the exact public origin and trust only configured proxy CIDRs.
+- Public sharing uses explicit owner actions, opaque links, and a separate read-only surface. Keep share settings and view analytics in PostgreSQL, and keep current viewer presence in the application process.
 
 ## Publishing
 
@@ -23,7 +23,7 @@
 ## Checks
 
 - Frontend: `npm --prefix frontend ci`, `npm --prefix frontend run check`, `npm --prefix frontend test`, `npm --prefix frontend run build`.
-- Backend: `go test ./...`, `go test -race ./...`, `go vet ./...`, `govulncheck ./...`.
+- Set `NOTED_TEST_DATABASE_URL` to an isolated PostgreSQL test database before the Go integration and browser checks. Run `go test ./...`, `go test -race ./...`, `go vet ./...`, and `govulncheck ./...`.
 - Browser: `npm --prefix frontend run e2e` after building the frontend.
 - Infrastructure: `docker compose config --quiet`, `docker build -t noted:local .`, and `bash tests/container-persistence.sh noted:local`. The candidate workflow runs secret, dependency, and image scans.
-- Run: `PUBLIC_URL=http://localhost:8080 DATA_DIR=./data ALLOW_REGISTRATION=true go run ./cmd/noted`.
+- Run: `PUBLIC_URL=http://localhost:8080 ALLOW_REGISTRATION=true go run ./cmd/noted` with `DATABASE_URL` set.

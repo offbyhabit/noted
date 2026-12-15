@@ -35,7 +35,10 @@ func validate(ctx context.Context, tx *sql.Tx, owner, id string, raw json.RawMes
 		if parent == id || depth >= 24 {
 			return storage.ErrInvalid
 		}
-		err := tx.QueryRowContext(ctx, "SELECT json_extract(data,'$.parentId') FROM folders WHERE owner=? AND id=?", owner, parent).Scan(&parent)
+		if !storage.ValidID(parent) {
+			return storage.ErrMissing
+		}
+		err := tx.QueryRowContext(ctx, "SELECT coalesce(parent_id::text,'') FROM folders WHERE owner=$1 AND id=$2", owner, parent).Scan(&parent)
 		if err == sql.ErrNoRows {
 			return storage.ErrMissing
 		}
@@ -47,7 +50,8 @@ func validate(ctx context.Context, tx *sql.Tx, owner, id string, raw json.RawMes
 }
 func beforeDelete(ctx context.Context, tx *sql.Tx, owner string, r storage.Record) error {
 	var used bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM notes WHERE owner=? AND json_extract(data,'$.folderId')=?) OR EXISTS(SELECT 1 FROM folders WHERE owner=? AND json_extract(data,'$.parentId')=?)`, owner, r.ID, owner, r.ID).Scan(&used)
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM notes WHERE owner=$1 AND folder_id=$2)
+		OR EXISTS(SELECT 1 FROM folders WHERE owner=$1 AND parent_id=$2)`, owner, r.ID).Scan(&used)
 	if err == nil && used {
 		return storage.ErrInvalid
 	}

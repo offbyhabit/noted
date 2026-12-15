@@ -7,17 +7,17 @@ The production hostname is `noted.offbyhabit.net`. Build the image from this dir
 | Setting | Value |
 | --- | --- |
 | Build context | Directory containing the Dockerfile |
-| Service | One instance of the noted image |
+| Services | One noted instance and one private PostgreSQL service |
 | Internal port | 8080/TCP |
-| Persistent writable volume | `/data` |
-| Database | `/data/notes.db` |
+| PostgreSQL 18 volume | `/var/lib/postgresql` in the database container |
+| Database and default application role | `noted` |
 | Runtime account | UID and GID `10001:10001` |
 | Restart policy | Unless stopped |
 | Liveness | HTTP GET `/healthz` |
 | Readiness | `/usr/local/bin/noted ready` checks HTTP GET `/readyz` on loopback, 30 s interval, 5 s timeout, 15 s start period, 3 retries |
 | Stop grace period | At least 20 seconds |
 
-Use a named Docker volume or a dedicated directory on a local filesystem. For a bind mount, create the directory with mode `0700` and ownership `10001:10001` first. Leave the container root filesystem read-only where the panel supports it.
+Use a named Docker volume for PostgreSQL data. The application container runs as UID 10001 and can use a read-only root filesystem.
 
 The runtime image contains the static noted binary and trust roots. Use `docker logs`, `docker inspect`, `docker exec <container> /usr/local/bin/noted ready`, and host HTTP probes for diagnostics.
 
@@ -26,16 +26,20 @@ The runtime image contains the static noted binary and trust roots. Use `docker 
 | `PUBLIC_URL` | `https://noted.offbyhabit.net` |
 | `ALLOW_REGISTRATION` | `true` during private account setup, then `false` |
 | `TRUSTED_PROXIES` | Comma-separated CIDRs of the exact upstream reverse proxies, or empty |
-| `DATA_DIR` | `/data` |
+| `DATABASE_URL` | PostgreSQL URL for the dedicated application role |
+| `MIGRATION_DATABASE_URL` | Optional PostgreSQL URL for the role that owns the schema |
+| `DB_MAX_OPEN` | Maximum pooled connections, defaults to 12 |
+| `DB_MAX_IDLE` | Maximum idle connections, defaults to the smaller of four and `DB_MAX_OPEN` |
 | `PORT` | `8080` |
 | `BIND_ADDRESS` | Compose-only host bind address, default `127.0.0.1` |
 | `HOST_PORT` | Compose-only published port, default `8080` |
 
-For a host-based proxy using the included Compose file:
+For a fresh Compose installation, create a private `.env`. Choose independent random values for `POSTGRES_ADMIN_PASSWORD` and `NOTED_DB_PASSWORD`. Set `DATABASE_URL` to a URL of the form `postgres://noted:<URL-encoded-password>@postgres:5432/noted?sslmode=disable`, with the application password. Compose uses an internal database network. For a separately managed database, set the application environment and configure TLS with `sslmode=verify-full` for connections across hosts or networks.
 
 ```sh
-cp .env.example .env
-# Set ALLOW_REGISTRATION=true while initial accounts are being created privately.
+umask 077
+cp -n .env.example .env
+# Fill the database settings and enable registration temporarily for private setup.
 docker compose up -d --build
 curl --fail http://127.0.0.1:8080/readyz
 ```
@@ -48,7 +52,7 @@ Disable response buffering and caching for `/api/v1/sync/events` and `/api/v1/sh
 
 The app serves read-only links at `/share/<token>` using `PUBLIC_URL`. Owners choose whether to publish the title, the body, and the last edited date. Opening a share reads the latest synced note. Revoking or regenerating a link makes its old address unavailable. Archiving or trashing a note also revokes its link.
 
-Share settings and aggregate counts are stored in `note_shares` in `/data/notes.db`. `note_share_visits` holds recent random page-visit IDs and timestamps so stream reconnects do not increment the lifetime count again. Visits older than 30 days are pruned as the share receives new views. Live viewer counts represent connected pages on the current server process. An abrupt disconnect may remain visible until a heartbeat or proxy timeout detects it. Counts reset on restart, then reconnecting viewers reappear. SQLite's normal backup procedure includes the sharing tables.
+Share settings and aggregate counts are stored in PostgreSQL in `note_shares`. `note_share_visits` holds recent random page-visit IDs and timestamps so stream reconnects do not increment the lifetime count again. Visits older than 30 days are pruned as the share receives new views. Live viewer counts represent connected pages on the current server process. An abrupt disconnect may remain visible until a heartbeat or proxy timeout detects it. Counts reset on restart, then reconnecting viewers reappear. A full PostgreSQL dump includes the sharing tables.
 
 Treat share URLs as bearer links. Avoid retaining those paths in proxy access logs, and bypass caching on `/share/` and `/api/v1/shared/`. A database restore can reactivate links that were valid at the time of backup. Review or revoke restored links before reopening public access.
 
@@ -80,7 +84,7 @@ docker exec -i "$container" /usr/local/bin/noted create-user \
   --email release-smoke@example.test --name 'Release smoke' < "$smoke_password_file"
 ```
 
-The command refuses an existing email. It uses the local database and the normal password hashing rules. Production HTTP registration can stay closed. Run the check from a trusted machine with the same protected credential.
+The command refuses an existing email. It uses the configured PostgreSQL database and the normal password hashing rules. Production HTTP registration can stay closed. Run the check from a trusted machine with the same protected credential.
 
 ```sh
 python3 scripts/smoke-release.py https://noted.offbyhabit.net \
@@ -95,26 +99,50 @@ Record the last healthy SHA and the corresponding Silicon deployment before prom
 
 An application-only rollback requires schema and data compatibility. The release's migration runbook governs recovery across incompatible schema changes. When restoring a backup, keep the current volume intact so writes accepted after the backup can be recovered.
 
-## Back up SQLite
+## Run PostgreSQL in Silicon
 
-Run these commands on the host with SQLite 3.42 or later installed. Set `data_dir` to the actual local volume mountpoint or bind directory and keep backups off the application volume. Use an account with filesystem access. SQLite's `.backup` API can read a live WAL database safely.
+Create a second Docker application for PostgreSQL on the same host and environment. Use the verified image built from `docker/postgres/Dockerfile`, a persistent volume at `/var/lib/postgresql`, and the private environment network. A host-managed database deployment can join the same network without publishing a port. Leave the published host port and public hostname empty. Store the bootstrap password as a Silicon secret. Provision the ordinary `noted` database role and database using `docker/postgres/init-noted.sh` from a private operator session. Give the script its application password through the environment.
+
+Enable the environment network for noted in Silicon. The PostgreSQL destination is `app-<postgres-application-uuid>:5432`. Set `DATABASE_URL` through Silicon's secret settings. Keep the existing HTTPS proxy binding on the noted application. Retain the legacy volume through migration and verification.
+
+The default Compose role owns only the noted database. For an external cluster you can give the application a DML-only role. Set `MIGRATION_DATABASE_URL` to a schema owner with matching search path. Arrange grants for existing tables and defaults for objects created by future migrations. Keep the database URL and password in restricted configuration.
+
+## Migrate an existing SQLite installation
+
+1. Use SQLite's online backup command to snapshot the existing database. Keep the snapshot in private storage apart from the live volume. Run `PRAGMA integrity_check` and `PRAGMA foreign_key_check` against the backup, then restore it to an isolated directory and confirm the restored database opens and passes both checks.
+2. Provision an empty PostgreSQL database. From the candidate image run `/usr/local/bin/noted migrate-schema` with its database environment. The PostgreSQL migration tool expects a clean version-one schema and refuses an already populated target.
+3. Rehearse the import in an isolated database. The tool opens its SQLite source read-only, compares every inserted row and the table counts, validates deferred foreign keys, and initializes per-account counters from the original sequences and cursors.
+4. Before production cutover, stop the SQLite application before creating the final snapshot. Verify the final backup, rerun the dry run, then commit the import into the empty production PostgreSQL database.
+5. Promote the verified Git revision and wait for Silicon health. Check the running SHA, readiness, existing-session compatibility, Markdown, synchronization, sharing, and analytics using the dedicated release account.
+6. If deployment fails before PostgreSQL accepts application writes, keep the PostgreSQL data and restore the previous application revision with its SQLite volume. After PostgreSQL accepts writes, use PostgreSQL-aware recovery and retain the new writes. Restoring the original SQLite snapshot would discard them.
+
+Build the isolated migration image with `docker build --target migration-tool -t noted-migration:local .`. The Go command equivalent is shown below. Supply the credentials via the environment and use an operator account with access to the backup.
 
 ```sh
-data_dir=/path/to/noted-data
-backup_dir=/path/to/noted-backups
-umask 077
-mkdir -p "$backup_dir"
-snapshot="$backup_dir/noted-$(date +%Y%m%d-%H%M%S).db"
-sqlite3 "$data_dir/notes.db" -cmd '.timeout 5000' ".backup '$snapshot'"
-sqlite3 "$snapshot" 'PRAGMA integrity_check;'
+go run ./cmd/noted migrate-schema
+go run ./cmd/noted-migrate-data --source-sqlite /private/backup/notes.db --dry-run
+go run ./cmd/noted-migrate-data --source-sqlite /private/backup/notes.db
 ```
 
-Confirm that the result is `ok` and protect the backup as private data.
+To create a consistent SQLite snapshot from a host with the SQLite CLI installed:
 
-## Restore
+```sh
+umask 077
+sqlite3 "$legacy_database" -cmd '.timeout 5000' ".backup '$snapshot'"
+sqlite3 "$snapshot" 'PRAGMA journal_mode=DELETE; PRAGMA integrity_check; PRAGMA foreign_key_check;'
+```
 
-Pause access, then stop the service. Export pending browser changes first. Keep the old volume as a fallback and restore to a new dedicated directory or volume. Run `sqlite3 /path/to/empty-volume/notes.db ".restore '/path/to/backup.db'"` and verify with `PRAGMA integrity_check;`. Set ownership to UID/GID 10001, use directory mode 0700 and file mode 0600, point the service at the restored volume, and start it. On any browser that previously synced against a newer database, clear this site's browser storage before signing in again. Keep exports for any manual recovery needed. A backup may also restore valid sessions or accounts that were later revoked, so keep the service private until you revoke those sessions or accounts again.
+Convert only the detached snapshot to DELETE journal mode so the read-only migration container can open it without WAL side files. Confirm that the integrity result is `ok` and the foreign-key check returns no rows. The importer rejects data PostgreSQL cannot represent, such as literal NUL characters within JSON strings. Keep the SQLite snapshot available for recovery.
 
-## Update
+## Back up and restore PostgreSQL
 
-Back up the database before each update. Build or pull the new image, then recreate the service against its original volume. The app applies its numbered SQL migrations during startup. Check `/readyz`, sign in, and open an existing note. For a rollback across a schema migration, stop the service and restore the pre-update backup into a separate volume before starting the old image. Keep the Compose project and volume names consistent across upgrades.
+Use a protected PostgreSQL service profile or password file for the operator role. Keep dumps off the active database volume. Restore to a separate database to check each recovery procedure before replacing production.
+
+```sh
+umask 077
+pg_dump --format=custom --dbname=noted --file="$snapshot"
+pg_restore --list "$snapshot"
+pg_restore --exit-on-error --single-transaction --dbname=noted_restore "$snapshot"
+```
+
+Create the isolated restore database and its required roles before restoring. Verify readiness, authentication, notes, and synchronization against the restored database. Only redirect the application after verifying the restore and preserving changes made since the backup. The container-persistence test exercises a PostgreSQL restore using disposable containers and data.

@@ -2,28 +2,23 @@ package main
 
 import (
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"noted/internal/auth"
-	"noted/internal/storage"
+	"noted/internal/testdb"
 	"noted/internal/users"
 )
 
 func TestCreateUser(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "notes.db")
-	db, err := storage.Open(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
+	config := testdb.Config(t)
+	db := testdb.Open(t, config)
 	args := []string{"--email", " smoke@EXAMPLE.TEST ", "--name", "Release smoke"}
 	password := "disposable test password"
-	if err := createUser(t.Context(), path, args, strings.NewReader(password+"\n")); err != nil {
+	if err := createUser(t.Context(), config, args, strings.NewReader(password+"\n")); err != nil {
 		t.Fatal(err)
 	}
-	if err := createUser(t.Context(), path, args, strings.NewReader("a different password")); !errors.Is(err, users.ErrTaken) {
+	if err := createUser(t.Context(), config, args, strings.NewReader("a different password")); !errors.Is(err, users.ErrTaken) {
 		t.Fatalf("duplicate creation returned %v", err)
 	}
 	user, hash, err := users.Credentials(t.Context(), db, "smoke@example.test")

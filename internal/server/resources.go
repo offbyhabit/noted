@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"noted/internal/middleware"
 	"noted/internal/notes"
+	"noted/internal/postgresdb"
 	"noted/internal/search"
 	"noted/internal/sessions"
 	"noted/internal/storage"
@@ -64,12 +65,16 @@ func (s *Server) write(kind string, remove bool) action {
 			s.fail(w, storage.ErrInvalid)
 			return
 		}
-		tx, err := s.store.DB.BeginTx(r.Context(), nil)
+		tx, err := s.store.DB.Begin(r.Context(), nil)
 		if err != nil {
 			s.fail(w, err)
 			return
 		}
 		defer tx.Rollback()
+		if err := postgresdb.LockOwner(r.Context(), tx.Tx, i.User.ID); err != nil {
+			s.fail(w, err)
+			return
+		}
 		result, conflict, err := s.store.Apply(r.Context(), tx, i.User.ID, storage.Mutation{Kind: kind, RecordID: chi.URLParam(r, "id"), Base: input.Base, Delete: remove, Data: input.Data})
 		if err != nil {
 			s.fail(w, err)
@@ -83,9 +88,6 @@ func (s *Server) write(kind string, remove bool) action {
 			s.fail(w, err)
 			return
 		}
-		if kind == "notes" && result.Deleted {
-			s.store.TruncateWAL(r.Context())
-		}
 		s.engine.Notify(i.User.ID)
 		status := 200
 		if input.Base == 0 {
@@ -96,7 +98,7 @@ func (s *Server) write(kind string, remove bool) action {
 }
 func (s *Server) revisions(w http.ResponseWriter, r *http.Request, i sessions.Identity) {
 	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
-	result, err := notes.Revisions(r.Context(), s.store.DB, i.User.ID, chi.URLParam(r, "id"), before, limit(r))
+	result, err := notes.Revisions(r.Context(), s.store.DB.DB, i.User.ID, chi.URLParam(r, "id"), before, limit(r))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -110,7 +112,7 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request, i sessions.Ident
 		return
 	}
 	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
-	records, err := search.Notes(r.Context(), s.store.DB, i.User.ID, query, limit(r), max(offset, 0))
+	records, err := search.Notes(r.Context(), s.store.DB.DB, i.User.ID, query, limit(r), max(offset, 0))
 	if err != nil {
 		s.fail(w, err)
 		return

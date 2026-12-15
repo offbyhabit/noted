@@ -4,74 +4,15 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"embed"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
-	"net/url"
-	"path/filepath"
 	"time"
 
 	"github.com/google/uuid"
-	_ "modernc.org/sqlite"
+	"gorm.io/gorm/clause"
+	"noted/internal/postgresdb"
 )
-
-//go:embed migrations/*.sql
-var migrations embed.FS
-
-func Open(ctx context.Context, path string) (*sql.DB, error) {
-	absolute, err := filepath.Abs(path)
-	if err != nil {
-		return nil, err
-	}
-	dsn := url.URL{Scheme: "file", Path: absolute, RawQuery: "_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=secure_delete(ON)"}
-	db, err := sql.Open("sqlite", dsn.String())
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(1)
-	if err = migrate(ctx, db); err != nil {
-		db.Close()
-		return nil, err
-	}
-	return db, nil
-}
-
-func migrate(ctx context.Context, db *sql.DB) error {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY)"); err != nil {
-		return err
-	}
-	files, err := migrations.ReadDir("migrations")
-	if err != nil {
-		return err
-	}
-	for _, file := range files {
-		var applied bool
-		if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM migrations WHERE name=?)", file.Name()).Scan(&applied); err != nil {
-			return err
-		}
-		if applied {
-			continue
-		}
-		body, err := migrations.ReadFile("migrations/" + file.Name())
-		if err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(ctx, string(body)); err != nil {
-			return fmt.Errorf("migration %s: %w", file.Name(), err)
-		}
-		if _, err = tx.ExecContext(ctx, "INSERT INTO migrations VALUES (?)", file.Name()); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
-}
 
 type Record struct {
 	Kind      string          `json:"kind"`
@@ -99,7 +40,7 @@ type Domain struct {
 }
 
 type Store struct {
-	DB      *sql.DB
+	DB      *postgresdb.Database
 	Domains map[string]Domain
 }
 type Queryer interface {
@@ -108,13 +49,6 @@ type Queryer interface {
 
 var ErrInvalid = errors.New("invalid input")
 var ErrMissing = errors.New("record not found")
-
-// TruncateWAL attempts to clear old journal frames after a committed deletion.
-func (s Store) TruncateWAL(ctx context.Context) {
-	ctx, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
-	_, _ = s.DB.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)")
-}
 
 func Now() int64 { return time.Now().UnixMilli() }
 func ValidID(id string) bool {
@@ -138,8 +72,11 @@ func Decode[T any](raw json.RawMessage, result *T) error {
 }
 
 func Exists(ctx context.Context, q Queryer, table, owner, id string) error {
+	if !ValidID(id) {
+		return ErrMissing
+	}
 	var ok bool
-	if err := q.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM "+table+" WHERE owner=? AND id=?)", owner, id).Scan(&ok); err != nil {
+	if err := q.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM "+table+" WHERE owner=$1 AND id=$2)", owner, id).Scan(&ok); err != nil {
 		return err
 	}
 	if !ok {
@@ -154,11 +91,11 @@ func (s Store) Get(ctx context.Context, q Queryer, owner, kind, id string) (Reco
 	if !ok || !ValidRecordID(kind, id) {
 		return result, ErrInvalid
 	}
-	err := q.QueryRowContext(ctx, "SELECT revision,CAST(data AS BLOB),updated_at FROM "+domain.Table+" WHERE owner=? AND id=?", owner, id).Scan(&result.Revision, &result.Data, &result.UpdatedAt)
+	err := q.QueryRowContext(ctx, "SELECT revision,data,updated_at FROM "+domain.Table+" WHERE owner=$1 AND id=$2", owner, id).Scan(&result.Revision, &result.Data, &result.UpdatedAt)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return result, err
 	}
-	err = q.QueryRowContext(ctx, "SELECT revision,updated_at FROM tombstones WHERE owner=? AND kind=? AND id=?", owner, kind, id).Scan(&result.Revision, &result.UpdatedAt)
+	err = q.QueryRowContext(ctx, "SELECT revision,updated_at FROM tombstones WHERE owner=$1 AND kind=$2 AND id=$3", owner, kind, id).Scan(&result.Revision, &result.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return result, ErrMissing
 	}
@@ -166,28 +103,47 @@ func (s Store) Get(ctx context.Context, q Queryer, owner, kind, id string) (Reco
 	return result, err
 }
 
-func (s Store) List(ctx context.Context, owner, kind, after string, limit int) ([]Record, error) {
-	domain, ok := s.Domains[kind]
-	if !ok {
-		return nil, ErrInvalid
-	}
-	rows, err := s.DB.QueryContext(ctx, "SELECT id,revision,CAST(data AS BLOB),updated_at FROM "+domain.Table+" WHERE owner=? AND id>? ORDER BY id LIMIT ?", owner, after, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	records := []Record{}
-	for rows.Next() {
-		record := Record{Kind: kind}
-		if err = rows.Scan(&record.ID, &record.Revision, &record.Data, &record.UpdatedAt); err != nil {
-			return nil, err
-		}
-		records = append(records, record)
-	}
-	return records, rows.Err()
+// recordRow is the relational representation shared by the workspace collections.
+type recordRow struct {
+	Owner     string `gorm:"primaryKey"`
+	ID        string `gorm:"primaryKey"`
+	Revision  int64
+	Data      json.RawMessage `gorm:"serializer:json;type:jsonb"`
+	UpdatedAt int64           `gorm:"autoUpdateTime:false"`
 }
 
-func (s Store) Apply(ctx context.Context, tx *sql.Tx, owner string, m Mutation) (Record, bool, error) {
+func (s Store) List(ctx context.Context, owner, kind, after string, limit int) ([]Record, error) {
+	domain, ok := s.Domains[kind]
+	if !ok || (after != "" && !ValidRecordID(kind, after)) {
+		return nil, ErrInvalid
+	}
+	query := s.DB.ORM.WithContext(ctx).Table(domain.Table).Where("owner = ?", owner)
+	if after != "" {
+		query = query.Where("id > ?", after)
+	}
+	rows := []recordRow{}
+	if err := query.Order("id").Limit(limit).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	records := make([]Record, 0, len(rows))
+	for _, row := range rows {
+		records = append(records, Record{Kind: kind, ID: row.ID, Revision: row.Revision, UpdatedAt: row.UpdatedAt, Data: row.Data})
+	}
+	return records, nil
+}
+
+func saveRecord(tx *postgresdb.Transaction, table, owner string, next Record, base int64) (bool, error) {
+	row := recordRow{Owner: owner, ID: next.ID, Revision: next.Revision, Data: next.Data, UpdatedAt: next.UpdatedAt}
+	query := tx.ORM.Table(table)
+	if base == 0 {
+		result := query.Clauses(clause.OnConflict{DoNothing: true}).Create(&row)
+		return result.RowsAffected == 1, result.Error
+	}
+	result := query.Where("owner = ? AND id = ? AND revision = ?", owner, next.ID, base).Updates(&row)
+	return result.RowsAffected == 1, result.Error
+}
+
+func (s Store) Apply(ctx context.Context, tx *postgresdb.Transaction, owner string, m Mutation) (Record, bool, error) {
 	current, err := s.Get(ctx, tx, owner, m.Kind, m.RecordID)
 	if err != nil && !errors.Is(err, ErrMissing) {
 		return Record{}, false, err
@@ -202,27 +158,34 @@ func (s Store) Apply(ctx context.Context, tx *sql.Tx, owner string, m Mutation) 
 	next := Record{Kind: m.Kind, ID: m.RecordID, Revision: m.Base + 1, UpdatedAt: Now(), Deleted: m.Delete}
 	if m.Delete {
 		if domain.BeforeDelete != nil {
-			if err = domain.BeforeDelete(ctx, tx, owner, current); err != nil {
+			if err = domain.BeforeDelete(ctx, tx.Tx, owner, current); err != nil {
 				return current, false, err
 			}
 		}
-		if _, err = tx.ExecContext(ctx, "DELETE FROM "+domain.Table+" WHERE owner=? AND id=?", owner, m.RecordID); err != nil {
+		if _, err = tx.ExecContext(ctx, "DELETE FROM "+domain.Table+" WHERE owner=$1 AND id=$2", owner, m.RecordID); err != nil {
 			return current, false, err
 		}
-		_, err = tx.ExecContext(ctx, "INSERT INTO tombstones VALUES (?,?,?,?,?)", owner, m.Kind, m.RecordID, next.Revision, next.UpdatedAt)
+		_, err = tx.ExecContext(ctx, "INSERT INTO tombstones(owner,kind,id,revision,updated_at) VALUES ($1,$2,$3,$4,$5)", owner, m.Kind, m.RecordID, next.Revision, next.UpdatedAt)
 	} else {
 		next.Data, err = domain.Normalize(m.Data)
 		if err != nil {
 			return current, false, err
 		}
 		if domain.Validate != nil {
-			if err = domain.Validate(ctx, tx, owner, m.RecordID, next.Data); err != nil {
+			if err = domain.Validate(ctx, tx.Tx, owner, m.RecordID, next.Data); err != nil {
 				return current, false, err
 			}
 		}
-		_, err = tx.ExecContext(ctx, "INSERT INTO "+domain.Table+" (owner,id,revision,data,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(owner,id) DO UPDATE SET revision=excluded.revision,data=excluded.data,updated_at=excluded.updated_at", owner, next.ID, next.Revision, string(next.Data), next.UpdatedAt)
-		if err == nil && domain.AfterSave != nil {
-			err = domain.AfterSave(ctx, tx, owner, next)
+		applied, writeErr := saveRecord(tx, domain.Table, owner, next, m.Base)
+		if writeErr != nil {
+			return current, false, writeErr
+		}
+		if !applied {
+			current, err = s.Get(ctx, tx, owner, m.Kind, m.RecordID)
+			return current, true, err
+		}
+		if domain.AfterSave != nil {
+			err = domain.AfterSave(ctx, tx.Tx, owner, next)
 		}
 	}
 	if err != nil {
@@ -234,13 +197,20 @@ func (s Store) Apply(ctx context.Context, tx *sql.Tx, owner string, m Mutation) 
 	}
 	if next.Deleted {
 		// Keep prior sequence numbers while removing the deleted payload from retained feeds.
-		if _, err = tx.ExecContext(ctx, `UPDATE change_log SET record=? WHERE owner=? AND json_extract(record,'$.kind')=? AND json_extract(record,'$.id')=?`, string(encoded), owner, next.Kind, next.ID); err != nil {
+		if _, err = tx.ExecContext(ctx, `UPDATE change_log SET record=$1 WHERE owner=$2 AND record->>'kind'=$3 AND record->>'id'=$4`, string(encoded), owner, next.Kind, next.ID); err != nil {
 			return current, false, err
 		}
-		if _, err = tx.ExecContext(ctx, `UPDATE processed_mutations SET result=json_set(result,'$.record',json(?)) WHERE owner=? AND json_extract(result,'$.record.kind')=? AND json_extract(result,'$.record.id')=?`, string(encoded), owner, next.Kind, next.ID); err != nil {
+		if _, err = tx.ExecContext(ctx, `UPDATE processed_mutations SET result=jsonb_set(result,'{record}',$1::jsonb) WHERE owner=$2 AND result #>> '{record,kind}'=$3 AND result #>> '{record,id}'=$4`, string(encoded), owner, next.Kind, next.ID); err != nil {
 			return current, false, err
 		}
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO change_log(owner,record) VALUES (?,?)", owner, string(encoded))
+	var sequence int64
+	err = tx.QueryRowContext(ctx, `INSERT INTO sync_counters(owner,last_sequence) VALUES ($1,1)
+		ON CONFLICT(owner) DO UPDATE SET last_sequence=sync_counters.last_sequence+1
+		RETURNING last_sequence`, owner).Scan(&sequence)
+	if err != nil {
+		return current, false, err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO change_log(owner,sequence,record) VALUES ($1,$2,$3)", owner, sequence, string(encoded))
 	return next, false, err
 }

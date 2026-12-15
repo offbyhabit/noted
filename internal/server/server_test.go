@@ -2,22 +2,21 @@ package server
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/google/uuid"
+	"noted/internal/postgresdb"
 	"noted/internal/storage"
 	syncengine "noted/internal/sync"
+	"noted/internal/testdb"
 	"noted/internal/users"
 )
 
@@ -75,12 +74,9 @@ func register(t *testing.T, b testBrowser, email string) users.User {
 func note(title, body, folder string, tags ...string) map[string]any {
 	return map[string]any{"title": title, "body": body, "folderId": folder, "tagIds": tags, "state": "active", "favorite": false}
 }
-func start(t *testing.T, path string) *httptest.Server {
+func start(t *testing.T, config postgresdb.Config) *httptest.Server {
 	t.Helper()
-	db, err := storage.Open(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := testdb.Open(t, config)
 	handler, err := New(t.Context(), db, nil, Config{PublicURL: "http://localhost:8080", Registration: true}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		db.Close()
@@ -91,7 +87,7 @@ func start(t *testing.T, path string) *httptest.Server {
 	return app
 }
 func TestAccountSessionsAndIsolation(t *testing.T) {
-	app := start(t, filepath.Join(t.TempDir(), "notes.db"))
+	app := start(t, testdb.Config(t))
 	a, b, second := browser(t, app.URL), browser(t, app.URL), browser(t, app.URL)
 	owner := register(t, a, "alice@example.test")
 	register(t, b, "bob@example.test")
@@ -152,8 +148,8 @@ func TestAccountSessionsAndIsolation(t *testing.T) {
 	second.request(t, "GET", "/auth/me", nil, 401, nil)
 }
 func TestNotesFoldersTagsAndPersistence(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "notes.db")
-	app := start(t, path)
+	config := testdb.Config(t)
+	app := start(t, config)
 	a := browser(t, app.URL)
 	owner := register(t, a, "owner@example.test")
 	folder, child, tag, id := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
@@ -173,7 +169,7 @@ func TestNotesFoldersTagsAndPersistence(t *testing.T) {
 		t.Fatalf("bad revision history: %+v", history)
 	}
 	app.Close()
-	restored := start(t, path)
+	restored := start(t, config)
 	a.base = restored.URL
 	var current storage.Record
 	a.request(t, "GET", "/notes/"+id, nil, 200, &current)
@@ -195,8 +191,8 @@ func TestNotesFoldersTagsAndPersistence(t *testing.T) {
 	a.request(t, "GET", "/auth/me", nil, 401, nil)
 }
 func TestSyncConflictIdempotencyAndDeletion(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "notes.db")
-	app := start(t, path)
+	config := testdb.Config(t)
+	app := start(t, config)
 	a := browser(t, app.URL)
 	register(t, a, "sync@example.test")
 	devices := []string{uuid.NewString(), uuid.NewString()}
@@ -210,17 +206,18 @@ func TestSyncConflictIdempotencyAndDeletion(t *testing.T) {
 		return result
 	}
 	const marker = "permanentdeletefixturezqx"
+	db := testdb.Open(t, config)
 	stored := func() bool {
-		for _, name := range []string{path, path + "-wal"} {
-			data, err := os.ReadFile(name)
-			if err != nil && !os.IsNotExist(err) {
-				t.Fatal(err)
-			}
-			if bytes.Contains(data, []byte(marker)) {
-				return true
-			}
+		t.Helper()
+		var present bool
+		err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM notes WHERE strpos(data::text,$1)>0 OR strpos(search_document::text,$1)>0)
+			OR EXISTS (SELECT 1 FROM note_revisions WHERE strpos(data::text,$1)>0)
+			OR EXISTS (SELECT 1 FROM change_log WHERE strpos(record::text,$1)>0)
+			OR EXISTS (SELECT 1 FROM processed_mutations WHERE strpos(result::text,$1)>0)`, marker).Scan(&present)
+		if err != nil {
+			t.Fatal(err)
 		}
-		return false
+		return present
 	}
 	create := makeMutation(0, marker)
 	first := push(devices[0], create)
@@ -229,7 +226,7 @@ func TestSyncConflictIdempotencyAndDeletion(t *testing.T) {
 		t.Fatalf("idempotency failed: %+v %+v", first, replay)
 	}
 	if !stored() {
-		t.Fatal("the fixture payload was never written to disk")
+		t.Fatal("the fixture payload was never stored")
 	}
 	var feed syncengine.Feed
 	a.request(t, "GET", "/sync?device="+devices[1]+"&cursor=0", nil, 200, &feed)
@@ -259,7 +256,7 @@ func TestSyncConflictIdempotencyAndDeletion(t *testing.T) {
 		t.Fatal("expected tombstone")
 	}
 	if stored() {
-		t.Fatal("the deleted payload remained in SQLite or its write-ahead log")
+		t.Fatal("the deleted payload remained in queryable tables or search data")
 	}
 	a.request(t, "GET", "/notes/"+id+"/revisions", nil, 404, nil)
 	feed = syncengine.Feed{}
@@ -277,36 +274,22 @@ func TestSyncConflictIdempotencyAndDeletion(t *testing.T) {
 	}
 }
 func TestMigrationSettings(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "notes.db")
+	config := testdb.Config(t)
 	for range 2 {
-		db, err := storage.Open(context.Background(), path)
-		if err != nil {
+		db := testdb.Open(t, config)
+		var version int
+		var dirty bool
+		if err := db.QueryRow("SELECT version,dirty FROM schema_migrations").Scan(&version, &dirty); err != nil {
 			t.Fatal(err)
 		}
-		var foreignKeys, count int
-		var journal string
-		if err = db.QueryRow("PRAGMA foreign_keys").Scan(&foreignKeys); err != nil {
-			t.Fatal(err)
-		}
-		if err = db.QueryRow("PRAGMA journal_mode").Scan(&journal); err != nil {
-			t.Fatal(err)
-		}
-		if err = db.QueryRow("SELECT count(*) FROM migrations").Scan(&count); err != nil {
-			t.Fatal(err)
-		}
-		db.Close()
-		if foreignKeys != 1 || journal != "wal" || count != 4 {
-			t.Fatalf("migration settings: foreign_keys=%d journal=%s applied=%d", foreignKeys, journal, count)
+		if version != 1 || dirty {
+			t.Fatalf("migration version=%d dirty=%t", version, dirty)
 		}
 	}
 }
 
 func TestProductionCookieAndRegistrationPolicy(t *testing.T) {
-	db, err := storage.Open(t.Context(), filepath.Join(t.TempDir(), "notes.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	db := testdb.Open(t, testdb.Config(t))
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	payload := `{"name":"Jamie","email":"prod@example.test","password":"a long test password"}`
 	for _, enabled := range []bool{false, true} {

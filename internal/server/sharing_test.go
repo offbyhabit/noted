@@ -5,18 +5,18 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"noted/internal/shares"
+	"noted/internal/testdb"
 )
 
 func TestPublicSharingAndViewerStats(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "notes.db")
-	app := start(t, path)
+	config := testdb.Config(t)
+	app := start(t, config)
 	owner, other, guest := browser(t, app.URL), browser(t, app.URL), browser(t, app.URL)
 	register(t, owner, "owner@example.test")
 	register(t, other, "other@example.test")
@@ -83,7 +83,7 @@ func TestPublicSharingAndViewerStats(t *testing.T) {
 	guest.request(t, "GET", publicPath, nil, 404, nil)
 
 	app.Close()
-	reopened := start(t, path)
+	reopened := start(t, config)
 	owner.base = reopened.URL
 	owner.request(t, "GET", notePath+"/share", nil, 200, &status)
 	if status.TotalViews != 2 || status.Live != 0 || status.Enabled {

@@ -8,7 +8,7 @@ import (
 	"encoding/base64"
 	"github.com/google/uuid"
 	"net/http"
-	"noted/internal/storage"
+	"noted/internal/postgresdb"
 	"noted/internal/users"
 	"time"
 	"unicode/utf8"
@@ -41,14 +41,14 @@ func Cookie(w http.ResponseWriter, secure bool, token string) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: CookieName(secure), Value: token, Path: "/", HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode, MaxAge: age})
 }
-func Issue(ctx context.Context, tx *sql.Tx, owner, previous, label string) (string, error) {
+func Issue(ctx context.Context, tx *postgresdb.Transaction, owner, previous, label string) (string, error) {
 	if previous != "" {
 		digest := sha256.Sum256([]byte(previous))
-		if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE digest=?", digest[:]); err != nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE digest=$1", digest[:]); err != nil {
 			return "", err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE owner=? AND expires_at<=?", owner, storage.Now()); err != nil {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE owner=$1 AND expires_at<=$2", owner, time.Now()); err != nil {
 		return "", err
 	}
 	secret := make([]byte, 32)
@@ -66,33 +66,53 @@ func Issue(ctx context.Context, tx *sql.Tx, owner, previous, label string) (stri
 	if label == "" {
 		label = "Browser"
 	}
-	_, err := tx.ExecContext(ctx, "INSERT INTO sessions VALUES (?,?,?,?,?,?)", uuid.NewString(), owner, digest[:], label, storage.Now(), time.Now().Add(Lifetime).UnixMilli())
-	return token, err
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	row := sessionRow{ID: uuid.NewString(), Owner: owner, Digest: digest[:], Label: label, CreatedAt: now, ExpiresAt: now.Add(Lifetime)}
+	return token, tx.ORM.WithContext(ctx).Create(&row).Error
 }
-func Lookup(ctx context.Context, db *sql.DB, token string) (Identity, error) {
+
+type sessionRow struct {
+	ID        string `gorm:"primaryKey"`
+	Owner     string
+	Digest    []byte
+	Label     string
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}
+
+func (sessionRow) TableName() string { return "sessions" }
+
+func Lookup(ctx context.Context, db *postgresdb.Database, token string) (Identity, error) {
 	var identity Identity
 	if len(token) != 43 {
 		return identity, sql.ErrNoRows
 	}
 	digest := sha256.Sum256([]byte(token))
-	err := db.QueryRowContext(ctx, `SELECT u.id,u.email,u.name,u.created_at,s.id,s.label,s.created_at,s.expires_at FROM sessions s JOIN users u ON u.id=s.owner WHERE s.digest=? AND s.expires_at>?`, digest[:], storage.Now()).Scan(&identity.User.ID, &identity.User.Email, &identity.User.Name, &identity.User.CreatedAt, &identity.Session.ID, &identity.Session.Label, &identity.Session.CreatedAt, &identity.Session.ExpiresAt)
+	var userCreated, sessionCreated, sessionExpires time.Time
+	err := db.QueryRowContext(ctx, `SELECT u.id,u.email,u.name,u.created_at,s.id,s.label,s.created_at,s.expires_at
+		FROM sessions s JOIN users u ON u.id=s.owner WHERE s.digest=$1 AND s.expires_at>$2`, digest[:], time.Now()).
+		Scan(&identity.User.ID, &identity.User.Email, &identity.User.Name, &userCreated, &identity.Session.ID, &identity.Session.Label, &sessionCreated, &sessionExpires)
+	if err != nil {
+		return Identity{}, err
+	}
+	identity.User.CreatedAt = userCreated.UnixMilli()
+	identity.Session.CreatedAt = sessionCreated.UnixMilli()
+	identity.Session.ExpiresAt = sessionExpires.UnixMilli()
 	identity.Session.Current = true
-	return identity, err
+	return identity, nil
 }
-func List(ctx context.Context, db *sql.DB, identity Identity) ([]Session, error) {
-	rows, err := db.QueryContext(ctx, "SELECT id,label,created_at,expires_at FROM sessions WHERE owner=? AND expires_at>? ORDER BY created_at DESC", identity.User.ID, storage.Now())
+
+func List(ctx context.Context, db *postgresdb.Database, identity Identity) ([]Session, error) {
+	var rows []sessionRow
+	err := db.ORM.WithContext(ctx).Select("id", "label", "created_at", "expires_at").
+		Where("owner = ? AND expires_at > ?", identity.User.ID, time.Now()).
+		Order("created_at DESC").Find(&rows).Error
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	list := []Session{}
-	for rows.Next() {
-		var s Session
-		if err = rows.Scan(&s.ID, &s.Label, &s.CreatedAt, &s.ExpiresAt); err != nil {
-			return nil, err
-		}
-		s.Current = s.ID == identity.Session.ID
-		list = append(list, s)
+	list := make([]Session, 0, len(rows))
+	for _, row := range rows {
+		list = append(list, Session{ID: row.ID, Label: row.Label, CreatedAt: row.CreatedAt.UnixMilli(), ExpiresAt: row.ExpiresAt.UnixMilli(), Current: row.ID == identity.Session.ID})
 	}
-	return list, rows.Err()
+	return list, nil
 }

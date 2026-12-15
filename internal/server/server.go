@@ -20,6 +20,7 @@ import (
 	"noted/internal/middleware"
 	"noted/internal/mindmaps"
 	"noted/internal/notes"
+	"noted/internal/postgresdb"
 	"noted/internal/sessions"
 	"noted/internal/settings"
 	"noted/internal/shares"
@@ -49,7 +50,7 @@ type Server struct {
 }
 type action func(http.ResponseWriter, *http.Request, sessions.Identity)
 
-func New(ctx context.Context, db *sql.DB, assets fs.FS, cfg Config, log *slog.Logger) (http.Handler, error) {
+func New(ctx context.Context, db *postgresdb.Database, assets fs.FS, cfg Config, log *slog.Logger) (http.Handler, error) {
 	u, err := url.Parse(cfg.PublicURL)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"))) {
 		return nil, errors.New("PUBLIC_URL must be an HTTPS origin or loopback development origin")
@@ -74,7 +75,7 @@ func New(ctx context.Context, db *sql.DB, assets fs.FS, cfg Config, log *slog.Lo
 	r.Get("/readyz", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
 		defer cancel()
-		if db.PingContext(ctx) != nil {
+		if db.Ready(ctx) != nil {
 			middleware.Error(w, 503, "Database unavailable.")
 			return
 		}

@@ -69,7 +69,7 @@ func (s *Server) authenticate(register bool) http.HandlerFunc {
 				return
 			}
 		}
-		tx, err := s.store.DB.BeginTx(ctx, nil)
+		tx, err := s.store.DB.Begin(ctx, nil)
 		if err != nil {
 			s.fail(w, err)
 			return
@@ -85,7 +85,7 @@ func (s *Server) authenticate(register bool) http.HandlerFunc {
 			}
 		} else {
 			var stored string
-			err = tx.QueryRowContext(ctx, "SELECT password FROM users WHERE id=?", user.ID).Scan(&stored)
+			err = tx.QueryRowContext(ctx, "SELECT password FROM users WHERE id=$1 FOR NO KEY UPDATE", user.ID).Scan(&stored)
 			if err != nil || stored != hash {
 				middleware.Error(w, 401, "Sign in again.")
 				return
@@ -104,7 +104,7 @@ func (s *Server) authenticate(register bool) http.HandlerFunc {
 	}
 }
 func (s *Server) logout(w http.ResponseWriter, r *http.Request, i sessions.Identity) {
-	_, err := s.store.DB.ExecContext(r.Context(), "DELETE FROM sessions WHERE owner=? AND id=?", i.User.ID, i.Session.ID)
+	_, err := s.store.DB.ExecContext(r.Context(), "DELETE FROM sessions WHERE owner=$1 AND id=$2", i.User.ID, i.Session.ID)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -158,13 +158,13 @@ func (s *Server) password(w http.ResponseWriter, r *http.Request, i sessions.Ide
 		return
 	}
 	ctx := r.Context()
-	tx, err := s.store.DB.BeginTx(ctx, nil)
+	tx, err := s.store.DB.Begin(ctx, nil)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
 	defer tx.Rollback()
-	result, err := tx.ExecContext(ctx, "UPDATE users SET password=? WHERE id=? AND password=?", hash, i.User.ID, old)
+	result, err := tx.ExecContext(ctx, "UPDATE users SET password=$1 WHERE id=$2 AND password=$3", hash, i.User.ID, old)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -174,7 +174,7 @@ func (s *Server) password(w http.ResponseWriter, r *http.Request, i sessions.Ide
 		middleware.Error(w, 409, "Password changed on another device.")
 		return
 	}
-	if _, err = tx.ExecContext(ctx, "DELETE FROM sessions WHERE owner=?", i.User.ID); err != nil {
+	if _, err = tx.ExecContext(ctx, "DELETE FROM sessions WHERE owner=$1", i.User.ID); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -202,7 +202,7 @@ func (s *Server) deleteAccount(w http.ResponseWriter, r *http.Request, i session
 	if !ok {
 		return
 	}
-	result, err := s.store.DB.ExecContext(r.Context(), "DELETE FROM users WHERE id=? AND password=?", i.User.ID, old)
+	result, err := s.store.DB.ExecContext(r.Context(), "DELETE FROM users WHERE id=$1 AND password=$2", i.User.ID, old)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -218,7 +218,7 @@ func (s *Server) deleteAccount(w http.ResponseWriter, r *http.Request, i session
 }
 func (s *Server) exportAccount(w http.ResponseWriter, r *http.Request, i sessions.Identity) {
 	ctx := r.Context()
-	tx, err := s.store.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := s.store.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -226,14 +226,14 @@ func (s *Server) exportAccount(w http.ResponseWriter, r *http.Request, i session
 	defer tx.Rollback()
 	result := map[string]any{"profile": i.User}
 	for kind, domain := range s.store.Domains {
-		records, err := exportRecords(ctx, tx, "SELECT id,revision,CAST(data AS BLOB),updated_at FROM "+domain.Table+" WHERE owner=? ORDER BY id", i.User.ID, kind)
+		records, err := exportRecords(ctx, tx, "SELECT id,revision,data,updated_at FROM "+domain.Table+" WHERE owner=$1 ORDER BY id", i.User.ID, kind)
 		if err != nil {
 			s.fail(w, err)
 			return
 		}
 		result[kind] = records
 	}
-	revisions, err := exportRecords(ctx, tx, "SELECT id,revision,CAST(data AS BLOB),updated_at FROM note_revisions WHERE owner=? ORDER BY id,revision", i.User.ID, "notes")
+	revisions, err := exportRecords(ctx, tx, "SELECT id,revision,data,updated_at FROM note_revisions WHERE owner=$1 ORDER BY id,revision", i.User.ID, "notes")
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -277,7 +277,11 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request, i sessions
 }
 func (s *Server) revoke(w http.ResponseWriter, r *http.Request, i sessions.Identity) {
 	id := chi.URLParam(r, "id")
-	result, err := s.store.DB.ExecContext(r.Context(), "DELETE FROM sessions WHERE owner=? AND id=?", i.User.ID, id)
+	if !storage.ValidID(id) {
+		middleware.Error(w, 404, "Session not found.")
+		return
+	}
+	result, err := s.store.DB.ExecContext(r.Context(), "DELETE FROM sessions WHERE owner=$1 AND id=$2", i.User.ID, id)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -294,7 +298,7 @@ func (s *Server) revoke(w http.ResponseWriter, r *http.Request, i sessions.Ident
 	w.WriteHeader(204)
 }
 func (s *Server) revokeAll(w http.ResponseWriter, r *http.Request, i sessions.Identity) {
-	_, err := s.store.DB.ExecContext(r.Context(), "DELETE FROM sessions WHERE owner=?", i.User.ID)
+	_, err := s.store.DB.ExecContext(r.Context(), "DELETE FROM sessions WHERE owner=$1", i.User.ID)
 	if err != nil {
 		s.fail(w, err)
 		return

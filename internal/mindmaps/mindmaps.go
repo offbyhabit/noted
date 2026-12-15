@@ -80,7 +80,7 @@ func validate(ctx context.Context, tx *sql.Tx, owner, id string, raw json.RawMes
 		}
 		if err := storage.Exists(ctx, tx, "notes", owner, node.NoteID); err != nil {
 			var wasOwned bool
-			if checkErr := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM tombstones WHERE owner=? AND kind='notes' AND id=?)", owner, node.NoteID).Scan(&wasOwned); checkErr != nil {
+			if checkErr := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM tombstones WHERE owner=$1 AND kind='notes' AND id=$2)", owner, node.NoteID).Scan(&wasOwned); checkErr != nil {
 				return checkErr
 			}
 			if !wasOwned || err != storage.ErrMissing {
@@ -91,12 +91,13 @@ func validate(ctx context.Context, tx *sql.Tx, owner, id string, raw json.RawMes
 	return nil
 }
 func save(ctx context.Context, tx *sql.Tx, owner string, r storage.Record) error {
-	if _, err := tx.ExecContext(ctx, "DELETE FROM mind_map_nodes WHERE owner=? AND map=?", owner, r.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM mind_map_nodes WHERE owner=$1 AND map=$2", owner, r.ID); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO mind_map_nodes SELECT ?,?,json_extract(value,'$.id'),value FROM json_each(?,'$.nodes')", owner, r.ID, string(r.Data)); err != nil {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO mind_map_nodes(owner,map,id,data) SELECT $1,$2,(value->>'id')::uuid,value FROM jsonb_array_elements($3::jsonb->'nodes')", owner, r.ID, string(r.Data)); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, "INSERT INTO mind_map_edges SELECT ?,?,json_extract(value,'$.id'),json_extract(value,'$.source'),json_extract(value,'$.target') FROM json_each(?,'$.edges')", owner, r.ID, string(r.Data))
+	_, err := tx.ExecContext(ctx, `INSERT INTO mind_map_edges(owner,map,id,source,target)
+		SELECT $1,$2,(value->>'id')::uuid,(value->>'source')::uuid,(value->>'target')::uuid FROM jsonb_array_elements($3::jsonb->'edges')`, owner, r.ID, string(r.Data))
 	return err
 }

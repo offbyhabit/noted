@@ -32,6 +32,16 @@ Resume at the first milestone without a verified production deployment. Apply th
 - Release [`e11ca7884f6712a38a1cc6f6c494df8f007a367b`](https://github.com/offbyhabit/noted/commit/e11ca7884f6712a38a1cc6f6c494df8f007a367b) passed [GitHub Actions](https://github.com/offbyhabit/noted/actions/runs/49412713179), including all 12 browser tests, six frontend unit tests, Go race and vulnerability checks, secret scanning, and container persistence and vulnerability checks.
 - The push to `main` triggered the [healthy Silicon deployment](https://offbyhabit.net/deployments/3109ff22-74c9-47b2-bef5-42104d830656). The running container reported the verified SHA. The dedicated account passed the standard authenticated check. Production Playwright verified the rendered table, highlighted Go, task sync, a read-only public share, and fixture cleanup with link revocation.
 
+## M1 · PostgreSQL persistence
+
+**In progress.** The application now uses pgx and GORM on the PostgreSQL branch. Versioned migrations define relational ownership, JSONB payloads, and an indexed temporary search implementation. Account locks and counters serialize change sequence assignment through commit.
+
+- Go tests, race detection, vet, govulncheck, six frontend unit tests, and 12 browser scenarios passed against isolated PostgreSQL.
+- Importer integration tests verified rollback on a bad source row, active session compatibility, original Markdown, public links, analytics, idempotency, and resuming from an existing client cursor. The concurrency test covered an independent account, a rolled-back change, and consecutive committed sequences.
+- A production SQLite backup passed integrity and foreign-key checks and restored into an isolated directory. Its detached copy then passed the dry run and a committed import into an isolated PostgreSQL database.
+- The stock PostgreSQL images flagged high or critical findings. The release uses the Alpine-based image and replaces its Go privilege helper with the pinned Alpine `su-exec` package. The release scan covers the application, database, and migration tool images.
+- Production still uses SQLite. Final candidate CI, the write pause, import, Silicon rollout, and production smoke checks are pending.
+
 ## Later milestones
 
-M1–M9 are queued in [ROADMAP.md](ROADMAP.md).
+M2–M9 are queued in [ROADMAP.md](ROADMAP.md).

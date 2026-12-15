@@ -7,8 +7,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"noted/internal/storage"
 	"sync"
+
+	"noted/internal/postgresdb"
+	"noted/internal/storage"
 )
 
 type Result struct {
@@ -39,16 +41,19 @@ func (e *Engine) Push(ctx context.Context, owner, device string, m storage.Mutat
 		return Result{}, err
 	}
 	fingerprint := sha256.Sum256(encoded)
-	tx, err := e.Store.DB.BeginTx(ctx, nil)
+	tx, err := e.Store.DB.Begin(ctx, nil)
 	if err != nil {
 		return Result{}, err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, `INSERT INTO devices(owner,id,seen_at) VALUES(?,?,?) ON CONFLICT(owner,id) DO UPDATE SET seen_at=excluded.seen_at`, owner, device, storage.Now()); err != nil {
+	if err = postgresdb.LockOwner(ctx, tx.Tx, owner); err != nil {
+		return Result{}, err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO devices(owner,id,seen_at) VALUES($1,$2,$3) ON CONFLICT(owner,id) DO UPDATE SET seen_at=excluded.seen_at`, owner, device, storage.Now()); err != nil {
 		return Result{}, err
 	}
 	var priorFingerprint, prior []byte
-	err = tx.QueryRowContext(ctx, "SELECT fingerprint,result FROM processed_mutations WHERE owner=? AND device=? AND id=?", owner, device, m.ID).Scan(&priorFingerprint, &prior)
+	err = tx.QueryRowContext(ctx, "SELECT fingerprint,result FROM processed_mutations WHERE owner=$1 AND device=$2 AND id=$3", owner, device, m.ID).Scan(&priorFingerprint, &prior)
 	if err == nil {
 		if !bytes.Equal(priorFingerprint, fingerprint[:]) {
 			return Result{}, storage.ErrInvalid
@@ -74,16 +79,13 @@ func (e *Engine) Push(ctx context.Context, owner, device string, m storage.Mutat
 	if err != nil {
 		return Result{}, err
 	}
-	if _, err = tx.ExecContext(ctx, "INSERT INTO processed_mutations VALUES(?,?,?,?,?)", owner, device, m.ID, fingerprint[:], string(prior)); err != nil {
+	if _, err = tx.ExecContext(ctx, "INSERT INTO processed_mutations(owner,device,id,fingerprint,result) VALUES($1,$2,$3,$4,$5)", owner, device, m.ID, fingerprint[:], string(prior)); err != nil {
 		return Result{}, err
 	}
 	if err = tx.Commit(); err != nil {
 		return Result{}, err
 	}
 	if !conflict {
-		if record.Kind == "notes" && record.Deleted {
-			e.Store.TruncateWAL(ctx)
-		}
 		e.Notify(owner)
 	}
 	return result, nil
@@ -94,22 +96,26 @@ func (e *Engine) Pull(ctx context.Context, owner, device string, cursor int64) (
 	if !storage.ValidID(device) || cursor < 0 {
 		return result, storage.ErrInvalid
 	}
-	tx, err := e.Store.DB.BeginTx(ctx, nil)
+	tx, err := e.Store.DB.Begin(ctx, nil)
 	if err != nil {
 		return result, err
 	}
 	defer tx.Rollback()
+	if err = postgresdb.LockOwner(ctx, tx.Tx, owner); err != nil {
+		return result, err
+	}
 	var latest int64
-	if err = tx.QueryRowContext(ctx, "SELECT coalesce(max(sequence),0) FROM change_log WHERE owner=?", owner).Scan(&latest); err != nil {
+	if err = tx.QueryRowContext(ctx, "SELECT coalesce((SELECT last_sequence FROM sync_counters WHERE owner=$1),0)", owner).Scan(&latest); err != nil {
 		return result, err
 	}
 	if cursor > latest {
 		return result, storage.ErrInvalid
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO devices(owner,id,cursor,seen_at) VALUES(?,?,?,?) ON CONFLICT(owner,id) DO UPDATE SET cursor=excluded.cursor,seen_at=excluded.seen_at`, owner, device, cursor, storage.Now()); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO devices(owner,id,cursor,seen_at) VALUES($1,$2,$3,$4)
+		ON CONFLICT(owner,id) DO UPDATE SET cursor=greatest(devices.cursor,excluded.cursor),seen_at=excluded.seen_at`, owner, device, cursor, storage.Now()); err != nil {
 		return result, err
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT sequence,record FROM change_log WHERE owner=? AND sequence>? ORDER BY sequence LIMIT ?", owner, cursor, limit+1)
+	rows, err := tx.QueryContext(ctx, "SELECT sequence,record FROM change_log WHERE owner=$1 AND sequence>$2 ORDER BY sequence LIMIT $3", owner, cursor, limit+1)
 	if err != nil {
 		return result, err
 	}

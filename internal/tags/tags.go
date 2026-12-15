@@ -27,7 +27,7 @@ func normalize(raw json.RawMessage) (json.RawMessage, error) {
 }
 func beforeDelete(ctx context.Context, tx *sql.Tx, owner string, r storage.Record) error {
 	var used bool
-	err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM note_tags WHERE owner=? AND tag=?)", owner, r.ID).Scan(&used)
+	err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM note_tags WHERE owner=$1 AND tag=$2)", owner, r.ID).Scan(&used)
 	if err == nil && used {
 		return storage.ErrInvalid
 	}

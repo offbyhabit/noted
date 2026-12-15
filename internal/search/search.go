@@ -17,9 +17,11 @@ func Notes(ctx context.Context, db *sql.DB, owner, query string, limit, offset i
 		tokens = tokens[:20]
 	}
 	for i, token := range tokens {
-		tokens[i] = "\"" + token + "\"*"
+		tokens[i] = token + ":*"
 	}
-	rows, err := db.QueryContext(ctx, `SELECT n.id,n.revision,CAST(n.data AS BLOB),n.updated_at FROM notes_fts JOIN notes n ON n.owner=notes_fts.owner AND n.id=notes_fts.id WHERE notes_fts MATCH ? AND notes_fts.owner=? ORDER BY rank,n.id LIMIT ? OFFSET ?`, strings.Join(tokens, " AND "), owner, limit, offset)
+	rows, err := db.QueryContext(ctx, `SELECT id,revision,data,updated_at FROM notes
+		WHERE owner=$1 AND data->>'state'='active' AND search_document @@ to_tsquery('simple',$2)
+		ORDER BY ts_rank(search_document,to_tsquery('simple',$2)) DESC,id LIMIT $3 OFFSET $4`, owner, strings.Join(tokens, " & "), limit, offset)
 	if err != nil {
 		return nil, err
 	}
