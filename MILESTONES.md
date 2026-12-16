@@ -119,6 +119,16 @@ Latency percentiles use up to 4,096 observations per operation, with every eight
 - The release [`f5619de38417978f00382ddb4626a4d0390319ff`](https://github.com/offbyhabit/noted/commit/f5619de38417978f00382ddb4626a4d0390319ff) passed [GitHub Actions](https://github.com/offbyhabit/noted/actions/runs/49797409214), including Go race detection and vulnerability checks, frontend validation, 12 Playwright scenarios, container persistence and restore, secret scanning, and the high and critical image vulnerability scans.
 - The verified commit triggered [Silicon deployment](https://offbyhabit.net/deployments/fb4fcbe7-44aa-4fec-b686-d3750f59d25b). The running container reported the exact SHA and Healthy. PostgreSQL reported clean version 3 with no configured providers. Authenticated smoke checks passed for notes, sync, native search, graphs, Markdown, and the disabled provider-management boundaries. The verification did not send any production data to an inference endpoint.
 
+## M5 · Durable knowledge indexing
+
+**Locally verified.** PostgreSQL schema 4 stores embedding profiles, recoverable jobs, Markdown chunks, and versioned float32 vectors. Note and graph writes queue or invalidate jobs in their source transaction. Workers claim jobs with expiring leases, release database locks before inference, and revalidate the source before publishing. Note and node content stays on the configured local inference destination.
+
+- Go tests against PostgreSQL, race detection, vet, and govulncheck passed. TypeScript, six frontend unit tests, npm audit, the production frontend build, and all 12 Playwright scenarios passed. Inspected the rendered index controls at 1440 × 900. The browser fixture exercises model discovery, indexing a real saved note through the application, pause, and rebuild.
+- PostgreSQL integration tests cover revision invalidation, linked note metadata, model incompatibilities, transient inference failures, expired leases, restart reconstruction, deletion, and account isolation. The exact index keeps four resident account slots under a configurable memory budget. Larger account indexes report the limit in settings. A model changed behind an unchanged provider identifier requires a manual rebuild.
+- A production PostgreSQL backup restored into an isolated instance at version 3. The upgrade to version 4 preserved core account, note, revision, graph, sharing, and synchronization fingerprints. The compatible application wrote a note and a graph on version 4. Resuming M5 recovered the queued jobs and verified the writes and retained provider configuration.
+- The compatibility release [`944e494b540695b23506f4e16cda0dc954975b30`](https://github.com/offbyhabit/noted/commit/944e494b540695b23506f4e16cda0dc954975b30) passed [GitHub Actions](https://github.com/offbyhabit/noted/actions/runs/49859478320), reached [Healthy in Silicon](https://offbyhabit.net/deployments/77bed654-de72-425b-bd01-2d6d5a88b38e), and passed authenticated production smoke checks.
+- Embedding tests use controlled local endpoint fixtures. Production indexing requires an approved inference destination and an explicitly selected embedding model.
+
 ## Later milestones
 
-M5–M9 are queued in [ROADMAP.md](ROADMAP.md).
+M6–M9 are queued in [ROADMAP.md](ROADMAP.md).

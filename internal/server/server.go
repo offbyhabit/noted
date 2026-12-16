@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"noted/internal/auth"
 	"noted/internal/folders"
+	"noted/internal/indexing"
 	"noted/internal/knowledge"
 	"noted/internal/localai"
 	"noted/internal/middleware"
@@ -40,12 +41,14 @@ type Config struct {
 	Search                 search.Config
 	DisableKnowledgeGraphs bool
 	LocalAI                localai.Config
+	IndexingMemory         int64
 }
 type Server struct {
 	store     storage.Store
 	engine    *syncengine.Engine
 	searcher  *search.Engine
 	localAI   *localai.Service
+	indexer   *indexing.Service
 	shares    shares.Store
 	presence  shares.Presence
 	config    Config
@@ -83,6 +86,10 @@ func New(ctx context.Context, db *postgresdb.Database, assets fs.FS, cfg Config,
 	s.config.LocalAI = localai.Config{}
 	if err != nil {
 		log.Warn("local provider configuration is invalid", "reason", err.Error())
+	}
+	if s.localAI != nil {
+		s.indexer = indexing.New(db.DB, s.localAI, log, cfg.IndexingMemory)
+		go s.indexer.Run(ctx)
 	}
 	s.searcher = search.New(db.DB, cfg.Search)
 	go s.searcher.Run(ctx)
@@ -134,6 +141,10 @@ func New(ctx context.Context, db *postgresdb.Database, assets fs.FS, cfg Config,
 		r.Delete("/sessions", s.protected(s.revokeAll))
 		r.Delete("/sessions/{id}", s.protected(s.revoke))
 		r.Get("/local-ai/config", s.protected(s.localAIConfig))
+		r.Get("/local-ai/index", s.localAIAdmin(s.indexProgress))
+		r.Put("/local-ai/index", s.localAIAdmin(s.configureIndex))
+		r.Post("/local-ai/index/rebuild", s.localAIAdmin(s.rebuildIndex))
+		r.Post("/local-ai/index/cancel", s.localAIAdmin(s.cancelIndex))
 		r.Get("/local-ai/providers", s.localAIAdmin(s.listProviders))
 		r.Post("/local-ai/providers", s.localAIAdmin(s.saveProvider))
 		r.Put("/local-ai/providers/{id}", s.localAIAdmin(s.saveProvider))

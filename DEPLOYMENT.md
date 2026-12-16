@@ -30,6 +30,7 @@ The runtime image contains the static noted binary and trust roots. Use `docker 
 | `MIGRATION_DATABASE_URL` | Optional PostgreSQL URL for the role that owns the schema |
 | `DB_MAX_OPEN` | Maximum pooled connections, defaults to 12 |
 | `DB_MAX_IDLE` | Maximum idle connections, defaults to the smaller of four and `DB_MAX_OPEN` |
+| `EMBEDDING_INDEX_MIB` | Estimated vector index memory budget in MiB across up to four resident accounts, defaults to 64 |
 | `LOCAL_AI_ENABLED` | Enable optional provider integration, defaults to false |
 | `LOCAL_AI_ADMIN_EMAILS` | Comma-separated noted account emails allowed to manage their local providers |
 | `LOCAL_AI_PROVIDER_ENDPOINTS` | Comma-separated approved origins. Pin named hosts to addresses with `origin=address\|address` |
@@ -168,6 +169,12 @@ The admin opens **Settings → Local AI**, selects an approved origin, saves the
 The adapters use Ollama's native APIs and LM Studio's local model discovery and OpenAI-compatible chat and embedding APIs. Generic compatibility providers advertise model IDs, and their model capabilities remain unknown until the selected operation is exercised. [Ollama chat](https://docs.ollama.com/api/chat), [Ollama embeddings](https://docs.ollama.com/api/embed), [LM Studio model discovery](https://lmstudio.ai/docs/developer/rest/list), [LM Studio chat](https://lmstudio.ai/docs/developer/openai-compat/chat-completions).
 
 Provider definitions and ciphertext live in PostgreSQL. Restore the matching credential key before using restored providers. A missing or different key prevents use of the stored credential. Re-enter the credential after an intentional key change. The application keeps note and graph workflows available without a provider. The schema 3 rollback build [`60729ca28fdc94c08c7838ee27986f56a973f8af`](https://github.com/offbyhabit/noted/commit/60729ca28fdc94c08c7838ee27986f56a973f8af) continues serving the existing workspace while retaining the new provider table. Preserve the migrated database and its key when restoring that application build.
+
+## Enable durable knowledge indexing
+
+In **Settings → Local AI → Knowledge indexing**, select a provider with a configured embedding model, choose chunk and overlap limits, and start indexing. The worker submits note and graph content only to that approved server. Pause indexing to cancel pending work and suspend retrieval. Rebuild creates a fresh generation and queues current sources. Changing the provider endpoint or embedding model starts a new generation automatically. If you replace weights under the same model ID and endpoint, rebuild manually before using that model's vectors.
+
+Schema 4 adds the job, chunk, and vector tables and uses the same PostgreSQL volume and backup process. The compatible rollback release is [`944e494b540695b23506f4e16cda0dc954975b30`](https://github.com/offbyhabit/noted/commit/944e494b540695b23506f4e16cda0dc954975b30). It preserves provider and indexing data. Notes and graph edits continue to queue durable jobs during a rollback when a profile is active. A subsequent indexing release resumes the jobs. No worker runtime or separate storage service is required.
 
 ## Back up and restore PostgreSQL
 

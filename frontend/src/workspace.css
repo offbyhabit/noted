@@ -610,3 +610,17 @@ button.sync-indicator:hover { background: var(--soft); }
   .provider-fields { grid-template-columns: minmax(0, 1fr); }
   .settings-tabs { gap: var(--s3); flex-wrap: wrap; }
 }
+
+.knowledge-index-settings { margin-top: var(--s5); padding-top: var(--s4); border-top: 1px solid var(--border); }
+.knowledge-index-settings > header { display: flex; align-items: flex-start; gap: 10px; }
+.knowledge-index-settings > header svg { flex: none; margin-top: 2px; color: var(--muted); }
+.index-progress { padding: 12px; margin-top: var(--s3); border: 1px solid var(--border); border-radius: var(--radius-control); }
+.index-progress p { margin: 0 0 var(--s2); }
+.index-progress dl { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: var(--s2) var(--s3); margin: 0; }
+.index-progress dl div { min-width: 0; }
+.index-progress dt { color: var(--muted); font-size: 12px; }
+.index-progress dd { margin: 3px 0 0; font-weight: 620; font-variant-numeric: tabular-nums; }
+.index-progress .inline-error { margin: var(--s2) 0 0; }
+@media (max-width: 580px) {
+  .index-progress dl { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}

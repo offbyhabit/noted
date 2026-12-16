@@ -23,7 +23,7 @@ import (
 var migrations embed.FS
 
 // SchemaVersion is the latest PostgreSQL migration bundled with this build.
-const SchemaVersion = 3
+const SchemaVersion = 4
 
 // Version 4 adds derived knowledge indexing tables and source triggers.
 // Existing workspace and provider data remain compatible on rollback.

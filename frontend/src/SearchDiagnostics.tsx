@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { api } from './api'
+import { formatBytes } from './model'
 
 type IndexStats = {
   status: 'cold' | 'ready' | 'error' | 'limited'
@@ -19,10 +20,6 @@ type IndexStats = {
 }
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
-function memory(bytes: number) {
-  if (bytes === 0) return '0 B'
-  return bytes < 1024 * 1024 ? number.format(bytes / 1024) + ' KiB' : number.format(bytes / (1024 * 1024)) + ' MiB'
-}
 
 export function SearchDiagnostics({ account }: { account: string }) {
   const [stats, setStats] = useState<IndexStats | null>(null)
@@ -44,7 +41,7 @@ export function SearchDiagnostics({ account }: { account: string }) {
     ['Unique search terms', number.format(stats.terms)],
     ['Graph nodes', number.format(stats.graphNodes)],
     ['Embedding vectors', number.format(stats.vectors)],
-    ['Estimated index memory', memory(stats.memoryBytes) + ' of ' + memory(stats.memoryLimitBytes)],
+    ['Estimated index memory', formatBytes(stats.memoryBytes) + ' of ' + formatBytes(stats.memoryLimitBytes)],
     ['Last query latency', stats.queries ? number.format(stats.queryLatencyMs) + ' ms' : 'No queries yet'],
     ['Query cache hit rate', stats.queries ? number.format(100 * stats.cacheHitRate) + '%' : 'No queries yet'],
     ['Last indexing rate', number.format(stats.documentsPerSecond) + ' notes/s'],

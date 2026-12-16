@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { CircuitBoard, FlaskConical, Plus, Trash2 } from 'lucide-react'
 import { api } from './api'
+import { KnowledgeIndexSettings } from './KnowledgeIndexSettings'
 import { Empty, Modal } from './ui'
 
 export type LocalAIConfig = { manage: boolean; endpoints: string[] }
@@ -62,6 +63,7 @@ export function ProviderSettings({ account, config }: { account: string; config:
         setSelected(saved)
       }}
       removed={id => { setProviders(current => current.filter(item => item.id !== id)); setSelected(null) }} />}
+    {!loading && <KnowledgeIndexSettings account={account} providers={providers} />}
   </section>
 }
 

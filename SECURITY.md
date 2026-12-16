@@ -24,6 +24,8 @@ Local AI is opt-in and limited to the configured administrator emails. The serve
 
 Inference accepts bounded text messages and returns text or vectors. Provider failures are returned as fixed application errors. Prompts, output, and upstream errors are excluded from application logs. Per-provider and process-wide concurrency budgets, request cancellation, and bounded reads protect the application and the inference service. Local inference providers operate independently from the database and note-sharing surfaces.
 
+Knowledge indexing requires an explicit account profile and an approved local embedding model. The worker reads sources by authenticated owner and checks the profile generation, job lease, and revision before storing derived data. Old vectors become ineligible at the source commit. PostgreSQL backups may include chunk text and vectors, which require the same protections as notes. Active and pending vector data is excluded from browser synchronization.
+
 ## Release security
 
 Candidate workflows have read-only repository permissions and use disposable test data. The release gates cover Go and npm dependencies, repository history, and high and critical findings in the runtime image. Keep credentials out of Git and runner logs. The public GitHub workflow has access only to build-time inputs. Silicon's GitHub integration holds its own deployment credentials.

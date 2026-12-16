@@ -142,6 +142,12 @@ func (s *Server) searchDiagnostics(w http.ResponseWriter, r *http.Request, i ses
 	if err == nil && !s.config.DisableKnowledgeGraphs {
 		result.GraphNodes, err = knowledge.CountNodes(ctx, s.store.DB.DB, i.User.ID)
 	}
+	if err == nil && s.indexer != nil && s.localAI.CanManage(i.User.Email) {
+		progress, progressErr := s.indexer.Progress(ctx, i.User.ID)
+		if progressErr == nil {
+			result.Vectors = progress.Vectors
+		}
+	}
 	if err != nil {
 		s.searchFailure(w, err)
 		return

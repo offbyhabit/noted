@@ -30,3 +30,12 @@ The traversal endpoint reads one authorized graph snapshot from PostgreSQL and b
 ## Local inference
 
 The optional Go local AI service scopes provider settings to an administrator's account. It uses a PostgreSQL row for validated settings and AES-GCM ciphertext. Provider requests use an operator-approved origin, a pinned dial, and request limits. The adapters translate native Ollama NDJSON or compatible SSE into a shared text stream. The client can cancel the originating HTTP request. The configured inference server performs generation and embeddings; the noted container holds no model runtime or weights.
+
+
+## Knowledge indexing
+
+Versioned PostgreSQL tables store an account's selected embedding model, recoverable indexing jobs, Markdown chunks, and vector bytes. Source triggers queue jobs in the same transaction as note and graph changes. Deletion removes associated derived data, and a new job epoch immediately excludes obsolete vectors from the active index. Linked note edits refresh the referencing node's metadata. Chunk positions describe UTF-8 byte spans in note Markdown or in the graph node's description and Markdown joined by a blank line. Empty bodies use their title as the source text.
+
+Two Go workers claim jobs through `FOR UPDATE SKIP LOCKED`. A lease is recoverable after four minutes. Workers fetch content, request embeddings, and recheck the active generation, source revision, and lease before persisting results. Each generation isolates one account, provider, embedding model, and dimension count. Existing vector bytes are reused for identical chunk input hashes within that generation. Persisted vectors use format version 1 with little-endian float32 values and a version and dimension header.
+
+The resident native vector index loads active chunks from PostgreSQL. Its estimated memory budget is shared across four resident account slots. Source events and successful jobs advance an index version, and retrieval rechecks that version before returning chunk IDs. The browser receives status and counts. The provider must be configured and indexing explicitly started before any document content is submitted for embeddings.

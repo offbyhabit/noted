@@ -93,8 +93,13 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return errors.New("LOCAL_AI_ENABLED must be a boolean")
 	}
+	vectorMiB, err := strconv.Atoi(env("EMBEDDING_INDEX_MIB", "64"))
+	if err != nil || vectorMiB < 8 || vectorMiB > 4096 {
+		return errors.New("EMBEDDING_INDEX_MIB must be between 8 and 4096")
+	}
 	port := env("PORT", "8080")
 	config := server.Config{PublicURL: env("PUBLIC_URL", "http://localhost:"+port), Registration: registration, TrustedProxies: os.Getenv("TRUSTED_PROXIES"),
+		IndexingMemory:         int64(vectorMiB) << 20,
 		LocalAI:                localai.Config{Enabled: enableLocalAI, Admins: os.Getenv("LOCAL_AI_ADMIN_EMAILS"), Endpoints: os.Getenv("LOCAL_AI_PROVIDER_ENDPOINTS"), Key: os.Getenv("LOCAL_AI_CREDENTIAL_KEY")},
 		DisableKnowledgeGraphs: !enableGraphs, Search: search.Config{MemoryBytes: int64(memoryMiB) << 20, ResidentAccounts: residentAccounts}}
 	handler, err := server.New(ctx, db, webui.Assets(), config, log)

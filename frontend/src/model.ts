@@ -33,3 +33,10 @@ export function download(name: string, content: string, type = 'text/plain') {
   setTimeout(() => URL.revokeObjectURL(url), 1500)
 }
 export const fileName = (name: string) => name.trim().replace(/[^\p{L}\p{N} ._-]/gu, '-').slice(0, 100) || 'untitled'
+
+export function formatBytes(bytes: number) {
+  const value = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
+  if (bytes < 1024) return value.format(bytes) + ' B'
+  if (bytes < 1048576) return value.format(bytes / 1024) + ' KiB'
+  return value.format(bytes / 1048576) + ' MiB'
+}

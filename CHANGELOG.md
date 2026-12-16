@@ -1,5 +1,11 @@
 # Changelog
 
+## M5 · Durable knowledge indexing
+
+- Added PostgreSQL-backed embedding jobs with transactional source updates, leases, retries, and restart recovery.
+- Added Markdown-aware chunks and model-scoped float32 embeddings with native vector lookup.
+- Added indexing progress, memory estimates, and controls to configure, pause, and rebuild an index.
+
 ## M4 · Local inference providers
 
 - Added opt-in Ollama, LM Studio, and OpenAI-compatible provider settings for authorized administrators.

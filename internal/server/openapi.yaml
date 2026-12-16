@@ -1307,6 +1307,81 @@ paths:
                   manage: *id004
                   endpoints: {type: array, items: {type: string, format: uri}}
         '401': {description: Authentication required}
+  /local-ai/index:
+    get:
+      summary: Read this account's durable knowledge indexing progress
+      security: [{SessionCookie: []}, {DevelopmentCookie: []}]
+      responses:
+        '200':
+          description: Active configuration, job counts, index state, and memory estimates.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  profile:
+                    type: [object, 'null']
+                    properties:
+                      providerId: *id002
+                      model: *id001
+                      active: *id004
+                      dimensions: *id003
+                      chunkBytes: *id003
+                      overlapBytes: *id003
+                  jobs:
+                    type: object
+                    properties:
+                      queued: *id003
+                      running: *id003
+                      done: *id003
+                      failed: *id003
+                      cancelled: *id003
+                  vectors: *id003
+                  memoryBytes: *id003
+                  memoryLimitBytes: *id003
+                  indexStatus: {type: string, enum: [unconfigured, building, ready, limited, paused, error]}
+                  lastFailure: *id001
+        '403': {description: Local provider administration unavailable}
+    put:
+      summary: Configure an approved embedding provider and start indexing
+      security: [{SessionCookie: []}, {DevelopmentCookie: []}]
+      parameters:
+        - {name: X-Noted-Request, in: header, required: true, schema: {type: string, const: '1'}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [providerId, chunkBytes, overlapBytes]
+              properties:
+                providerId: *id002
+                chunkBytes: {type: integer, minimum: 256, maximum: 32768}
+                overlapBytes: {type: integer, minimum: 0, description: Maximum one third of the chunk byte budget.}
+      responses:
+        '204': {description: An indexing generation is configured and jobs are queued}
+        '403': {description: Local provider administration unavailable}
+        '422': {description: Provider or chunk limits are invalid}
+  /local-ai/index/rebuild:
+    post:
+      summary: Rebuild this account's knowledge index
+      security: [{SessionCookie: []}, {DevelopmentCookie: []}]
+      parameters:
+        - {name: X-Noted-Request, in: header, required: true, schema: {type: string, const: '1'}}
+      responses:
+        '204': {description: A new generation is queued}
+        '403': {description: Local provider administration unavailable}
+        '404': {description: No embedding profile configured}
+  /local-ai/index/cancel:
+    post:
+      summary: Pause indexing and cancel queued or active jobs
+      security: [{SessionCookie: []}, {DevelopmentCookie: []}]
+      parameters:
+        - {name: X-Noted-Request, in: header, required: true, schema: {type: string, const: '1'}}
+      responses:
+        '204': {description: Indexing paused}
+        '403': {description: Local provider administration unavailable}
+        '404': {description: No embedding profile configured}
   /local-ai/providers:
     get:
       summary: List the administrator account's configured local providers

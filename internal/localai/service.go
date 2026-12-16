@@ -296,6 +296,15 @@ func (s *Service) Chat(ctx context.Context, owner, id string, messages []Message
 }
 
 func (s *Service) Embed(ctx context.Context, owner, id string, input []string) ([][]float32, error) {
+	return s.embed(ctx, owner, id, input, nil)
+}
+
+// EmbedFor keeps a durable job bound to the provider settings it started with.
+func (s *Service) EmbedFor(ctx context.Context, owner, id string, expected Settings, input []string) ([][]float32, error) {
+	return s.embed(ctx, owner, id, input, &expected)
+}
+
+func (s *Service) embed(ctx context.Context, owner, id string, input []string, expected *Settings) ([][]float32, error) {
 	if len(input) == 0 || len(input) > MaxBatch {
 		return nil, ErrInvalid
 	}
@@ -314,7 +323,8 @@ func (s *Service) Embed(ctx context.Context, owner, id string, input []string) (
 		return nil, err
 	}
 	defer release()
-	if settings.EmbeddingModel == "" {
+	if settings.EmbeddingModel == "" || expected != nil && (settings.EmbeddingModel != expected.EmbeddingModel ||
+		settings.Endpoint != expected.Endpoint || settings.Kind != expected.Kind) {
 		return nil, ErrModel
 	}
 	for _, text := range input {
