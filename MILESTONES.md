@@ -48,12 +48,16 @@ The evidence follow-up [`8a092e7`](https://github.com/offbyhabit/noted/commit/8a
 
 ## M2 · Native Go search
 
-**Release candidate.** Native weighted BM25 serves active note search through the existing API. It indexes titles, Markdown, and tag names, preserves technical identifiers, and supports exact matches, prefixes, pagination, and folder, tag, and favorite filters. The command palette prioritizes server-ranked results and retains cached note search for offline use.
+**Deployed and verified.** Native weighted BM25 serves active note search through the existing API. It indexes titles, Markdown, and tag names, preserves technical identifiers, and supports exact matches, prefixes, pagination, and folder, tag, and favorite filters. The command palette prioritizes server-ranked results and retains cached note search for offline use.
 
 - Index refresh consumes the committed per-account synchronization log inside a read-only repeatable-read transaction. Search revalidates the owner, active state, and revision against PostgreSQL before returning records. There is no database migration. The previous PostgreSQL text index is retained for compatible rollback.
 - Account-scoped indexes evict idle partitions at capacity, reconstruct from PostgreSQL, and invalidate their bounded ranking caches after relevant changes. **Settings → Search** reports index size, memory budget, query latency, cache activity, pending changes, and refresh failures.
 - PostgreSQL regression tests cover cache invalidation on tag rename, trash and restore, permanent deletion, restart reconstruction, account isolation, and authoritative stale-revision rejection. Index tests cover exact identifier namespaces, deterministic cosine results, and memory and residency limits.
 - Exact vectors and graph, node, and chunk identifier namespaces are available as native Go primitives. Active production search has no embedding or knowledge graph index yet. The per-workspace default estimate is 32 MiB. A larger collection may require a larger budget. Browsing and editing remain available when a workspace exceeds its search budget.
+
+- The release [`b4f9b14438b178f6d2189dc04cf811650629985e`](https://github.com/offbyhabit/noted/commit/b4f9b14438b178f6d2189dc04cf811650629985e) passed [GitHub Actions](https://github.com/offbyhabit/noted/actions/runs/49634422909). Go tests against PostgreSQL, race detection, vet, govulncheck, TypeScript, six frontend unit tests, npm audit, and all 12 Playwright scenarios passed. CI validated Compose, built the production images, verified persistence and an isolated restore, scanned repository history for secrets, and passed high and critical image vulnerability checks.
+- Inspected Search Diagnostics at 1440 × 900 in dark mode and 390 × 844 in light mode. The browser test required an existing fixture account to stay within the normal authentication rate limit.
+- The verified `main` promotion triggered the [healthy Silicon deployment](https://offbyhabit.net/deployments/4c304f32-c6db-49de-8695-433ce6df7148). The running container reported the exact SHA. The authenticated API and browser checks verified Unicode and prefix search, private diagnostics, Markdown, task synchronization, public sharing analytics, and removal of deleted fixtures from search.
 
 ### Native index benchmarks
 
