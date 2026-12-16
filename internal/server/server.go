@@ -25,6 +25,7 @@ import (
 	"noted/internal/mindmaps"
 	"noted/internal/notes"
 	"noted/internal/postgresdb"
+	"noted/internal/recovery"
 	"noted/internal/retrieval"
 	"noted/internal/search"
 	"noted/internal/sessions"
@@ -43,6 +44,7 @@ type Config struct {
 	Search                 search.Config
 	DisableKnowledgeGraphs bool
 	LocalAI                localai.Config
+	Recovery               recovery.Config
 	IndexingMemory         int64
 }
 type Server struct {
@@ -53,11 +55,14 @@ type Server struct {
 	indexer   *indexing.Service
 	retriever *retrieval.Service
 	ai        *aiworkspace.Service
+	recovery  *recovery.Service
 	shares    shares.Store
 	presence  shares.Presence
 	config    Config
 	secure    bool
 	limiter   middleware.Limiter
+	resetSend middleware.Limiter
+	resetCode middleware.Limiter
 	hashSlots chan struct{}
 	dummyHash string
 	log       *slog.Logger
@@ -85,6 +90,16 @@ func New(ctx context.Context, db *postgresdb.Database, assets fs.FS, cfg Config,
 			return nil, fmt.Errorf("invalid TRUSTED_PROXIES CIDR: %w", err)
 		}
 		s.limiter.Trusted = append(s.limiter.Trusted, network)
+	}
+	s.resetSend.Trusted, s.resetCode.Trusted = s.limiter.Trusted, s.limiter.Trusted
+	s.recovery, err = recovery.New(db.DB, cfg.Recovery, cfg.PublicURL, log)
+	cfg.Recovery = recovery.Config{}
+	s.config.Recovery = recovery.Config{}
+	if err != nil {
+		log.Warn("password recovery configuration is invalid", "reason", err.Error())
+	}
+	if s.recovery != nil {
+		go s.recovery.Run(ctx)
 	}
 	s.localAI, err = localai.NewService(db.DB, cfg.LocalAI)
 	s.config.LocalAI = localai.Config{}
@@ -133,10 +148,12 @@ func New(ctx context.Context, db *postgresdb.Database, assets fs.FS, cfg Config,
 			middleware.JSON(w, 200, identity.User)
 		})
 		r.Get("/auth/config", func(w http.ResponseWriter, _ *http.Request) {
-			middleware.JSON(w, 200, map[string]bool{"registration": cfg.Registration, "knowledgeGraphs": !cfg.DisableKnowledgeGraphs})
+			middleware.JSON(w, 200, map[string]bool{"registration": cfg.Registration, "knowledgeGraphs": !cfg.DisableKnowledgeGraphs, "passwordRecovery": s.recovery != nil})
 		})
 		r.Post("/auth/register", s.authenticate(true))
 		r.Post("/auth/login", s.authenticate(false))
+		r.Post("/auth/password-reset/request", s.requestPasswordReset)
+		r.Post("/auth/password-reset/confirm", s.confirmPasswordReset)
 		r.Post("/auth/logout", s.protected(s.logout))
 		r.Get("/auth/me", s.protected(func(w http.ResponseWriter, _ *http.Request, i sessions.Identity) { middleware.JSON(w, 200, i.User) }))
 		r.Patch("/account", s.protected(s.updateProfile))
@@ -191,7 +208,7 @@ func New(ctx context.Context, db *postgresdb.Database, assets fs.FS, cfg Config,
 	if assets != nil {
 		files := http.FileServer(http.FS(assets))
 		index, _ := fs.ReadFile(assets, "index.html")
-		for _, route := range []string{"/", "/app", "/login", "/register"} {
+		for _, route := range []string{"/", "/app", "/login", "/register", "/reset-password"} {
 			r.Get(route, func(w http.ResponseWriter, _ *http.Request) {
 				if len(index) == 0 {
 					http.Error(w, "Build the frontend before running the application.", 503)

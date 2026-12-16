@@ -160,6 +160,16 @@ Latency percentiles use up to 4,096 observations per operation, with every eight
 - Exact release [`37974f5f544fd0797c1e0743bdd8297e46d20f0c`](https://github.com/offbyhabit/noted/commit/37974f5f544fd0797c1e0743bdd8297e46d20f0c) passed [all GitHub gates](https://github.com/offbyhabit/noted/actions/runs/49921260213). A fresh production PostgreSQL backup restored successfully before the patched image replaced the existing container on the same persistent volume and private network. The running database reports the patched `krb5-libs` package.
 - The verified push triggered [Silicon deployment](https://offbyhabit.net/deployments/59588040-7277-4193-8d0b-afbe0ad58d93). The exact running container reported Healthy, and PostgreSQL reported clean version 5. Authenticated synthetic smoke confirmed conversation persistence and cleanup, the browser Playground with attributed Markdown, restrictions on inference, note sync, search, and graphs.
 
+## M7.1 · Email-code password recovery
+
+**Locally verified.** Users can request an eight-digit code from the sign-in page, enter it with a new password, and sign in again. Optional SMTP submission requires verified TLS. The request acknowledges enrolled and unenrolled addresses identically. PostgreSQL schema 6 stores only keyed code digests and delivery and attempt limits. A successful reset atomically consumes the code, updates the Argon2id password hash, and revokes previous sessions.
+
+- PostgreSQL tests verified expiration, reuse and concurrent submissions, account isolation, the per-account delivery and verification limits, session revocation, stale credentials, and relay failure. SMTP tests exercised implicit TLS and STARTTLS, rejected an untrusted certificate, and refused plaintext submission.
+- All 13 Chromium scenarios passed, including browser recovery through a loopback TLS SMTP relay and fresh login with the new password. Inspected the form in 1440 × 900 and 390 × 844 captures. Go tests, race detection, vet, govulncheck, TypeScript, six frontend unit tests, npm audit, and production frontend build passed.
+- The compatibility release [`f1590410fc59c20914fb259c3a8a3b00b70092b4`](https://github.com/offbyhabit/noted/commit/f1590410fc59c20914fb259c3a8a3b00b70092b4) passed [GitHub Actions](https://github.com/offbyhabit/noted/actions/runs/49922995608) and reached [Healthy in Silicon](https://offbyhabit.net/deployments/537a3f53-4d90-479a-9b1b-0d02325750d7).
+- A production dump restored into an isolated PostgreSQL instance at version 5. The upgrade preserved existing fingerprints. A synthetic account changed its password and lost its previous session. The exact rollback application accepted the new password and wrote a note and graph on version 6. M7.1 resumed and verified the new password and both writes.
+- Production delivery uses the relay configured in Silicon. The TLS SMTP protocol and end-to-end workflow were verified against test fixtures. Production mail depends on operator relay configuration.
+
 ## Later milestones
 
-Email-code password recovery (M7.1), M8, and M9 are queued in [ROADMAP.md](ROADMAP.md). Production delivery will use an SMTP relay configured in Silicon.
+M8 and M9 are queued in [ROADMAP.md](ROADMAP.md).

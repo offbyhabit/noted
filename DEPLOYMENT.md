@@ -184,6 +184,14 @@ Local AI conversations and model comparison use the same `LOCAL_AI_*` settings, 
 
 Schema 5 adds `ai_conversations` and `ai_messages` to the existing PostgreSQL database. Their contents are private workspace data and are included in database backups and account exports. The application does not need additional data directories or containers. Before updating, restore a PostgreSQL dump to an isolated database and check that the previous compatible image can still run after migration. For M7, the compatible rollback build is [`3e91f481e4b3f7a78e9e712f866cc9494a9d95f2`](https://github.com/offbyhabit/noted/commit/3e91f481e4b3f7a78e9e712f866cc9494a9d95f2). Keep schema 5 in place during a rollback so conversation history is available when the feature returns.
 
+## Enable email-code password recovery
+
+In the noted. application environment in Silicon, set `SMTP_HOST` to the relay hostname and `SMTP_FROM` to the authorized sender address. Choose `SMTP_TLS_MODE=implicit` on port `465` or `SMTP_TLS_MODE=starttls` on port `587`. Set `SMTP_PORT` when the relay uses a different submission port. If authentication is required, set both `SMTP_USERNAME` and the secret `SMTP_PASSWORD`. Enter the output of `openssl rand -base64 32` as the independent secret `PASSWORD_RESET_SECRET`. The application validates the relay certificate before transmitting credentials or mail. [SMTP submission over TLS](https://www.rfc-editor.org/rfc/rfc8314.html).
+
+Redeploy the noted. app with these environment values and visit **Forgot password?** on the sign-in page. Request a code at an address you control to verify your relay. Without the SMTP host and key, the optional recovery feature is disabled and normal sign-in remains available. Invalid SMTP settings disable recovery and produce a configuration warning without credentials or addresses. The same fields are available in Compose via `.env.example`.
+
+The PostgreSQL `password_recoveries` table stores temporary digests and limits. Expired entries are removed automatically. No plaintext codes are stored in PostgreSQL or written to application logs. The existing PostgreSQL volume and backup procedure continue to apply. Clean version 6 can be used by [the compatibility build](https://github.com/offbyhabit/noted/commit/f1590410fc59c20914fb259c3a8a3b00b70092b4). Rotating the recovery key invalidates active codes.
+
 ## Back up and restore PostgreSQL
 
 Use a protected PostgreSQL service profile or password file for the operator role. Keep dumps off the active database volume. Restore to a separate database to check each recovery procedure before replacing production.

@@ -17,9 +17,16 @@ const prefix = "argon2id-v19-m65536-t3-p2"
 
 var ErrPassword = errors.New("password must contain 12 to 128 bytes")
 
-func Hash(password string) (string, error) {
+func CheckPasswordLength(password string) error {
 	if len(password) < 12 || len(password) > 128 {
-		return "", ErrPassword
+		return ErrPassword
+	}
+	return nil
+}
+
+func Hash(password string) (string, error) {
+	if err := CheckPasswordLength(password); err != nil {
+		return "", err
 	}
 	salt := make([]byte, 16)
 	if _, err := rand.Read(salt); err != nil {

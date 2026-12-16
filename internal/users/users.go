@@ -42,15 +42,23 @@ var ErrTaken = errors.New("an account already uses that email address")
 
 func Clean(name, email string) (string, string, error) {
 	name = strings.TrimSpace(name)
-	email = strings.ToLower(strings.TrimSpace(email))
 	if !validName(name) {
 		return "", "", ErrName
 	}
-	address, err := mail.ParseAddress(email)
-	if err != nil || len(email) > 254 || address.Address != email || !strings.Contains(email, "@") {
-		return "", "", ErrEmail
+	email, err := NormalizeEmail(email)
+	if err != nil {
+		return "", "", err
 	}
 	return name, email, nil
+}
+
+func NormalizeEmail(email string) (string, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	address, err := mail.ParseAddress(email)
+	if err != nil || len(email) > 254 || address.Address != email || !strings.Contains(email, "@") {
+		return "", ErrEmail
+	}
+	return email, nil
 }
 
 func validName(name string) bool {

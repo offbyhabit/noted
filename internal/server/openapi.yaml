@@ -529,9 +529,11 @@ paths:
                 properties:
                   registration: *id004
                   knowledgeGraphs: *id004
+                  passwordRecovery: *id004
                 required:
                   - registration
                   - knowledgeGraphs
+                  - passwordRecovery
         '500':
           description: Internal server error
           content:
@@ -705,6 +707,53 @@ paths:
               required:
                 - email
                 - password
+  /auth/password-reset/request:
+    post:
+      summary: Request an eight-digit password recovery code by email
+      security: [{SameOriginRequest: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: {type: string, format: email, maxLength: 254}
+      responses:
+        '202':
+          description: The same acknowledgement is returned for registered and unregistered addresses.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: *id001
+        '403': {description: Request origin could not be verified}
+        '422': {description: Invalid email address}
+        '429': {description: Request limit reached}
+        '503': {description: Recovery is disabled or delivery queue is busy}
+  /auth/password-reset/confirm:
+    post:
+      summary: Change a password using a current recovery code and revoke its previous sessions
+      security: [{SameOriginRequest: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, code, password]
+              properties:
+                email: {type: string, format: email, maxLength: 254}
+                code: {type: string, pattern: '^[0-9]{8}$'}
+                password: *id005
+      responses:
+        '204': {description: Password changed. The user must sign in with the new password.}
+        '403': {description: Request origin could not be verified}
+        '422': {description: Invalid or expired code or password length outside the allowed range}
+        '429': {description: Request limit reached}
+        '503': {description: Recovery is disabled}
   /auth/logout:
     post:
       summary: Revoke the current session

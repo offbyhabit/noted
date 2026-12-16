@@ -13,6 +13,7 @@ import (
 
 	"noted/internal/localai"
 	"noted/internal/postgresdb"
+	"noted/internal/recovery"
 	"noted/internal/search"
 	"noted/internal/server"
 	"noted/webui"
@@ -99,6 +100,10 @@ func run(log *slog.Logger) error {
 	}
 	port := env("PORT", "8080")
 	config := server.Config{PublicURL: env("PUBLIC_URL", "http://localhost:"+port), Registration: registration, TrustedProxies: os.Getenv("TRUSTED_PROXIES"),
+		Recovery: recovery.Config{Secret: os.Getenv("PASSWORD_RESET_SECRET"), SMTP: recovery.SMTPConfig{
+			Host: os.Getenv("SMTP_HOST"), Port: os.Getenv("SMTP_PORT"), From: os.Getenv("SMTP_FROM"), Mode: os.Getenv("SMTP_TLS_MODE"),
+			Username: os.Getenv("SMTP_USERNAME"), Password: os.Getenv("SMTP_PASSWORD"),
+		}},
 		IndexingMemory:         int64(vectorMiB) << 20,
 		LocalAI:                localai.Config{Enabled: enableLocalAI, Admins: os.Getenv("LOCAL_AI_ADMIN_EMAILS"), Endpoints: os.Getenv("LOCAL_AI_PROVIDER_ENDPOINTS"), Key: os.Getenv("LOCAL_AI_CREDENTIAL_KEY")},
 		DisableKnowledgeGraphs: !enableGraphs, Search: search.Config{MemoryBytes: int64(memoryMiB) << 20, ResidentAccounts: residentAccounts}}

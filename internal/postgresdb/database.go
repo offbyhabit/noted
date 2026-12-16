@@ -23,7 +23,7 @@ import (
 var migrations embed.FS
 
 // SchemaVersion is the latest PostgreSQL migration bundled with this build.
-const SchemaVersion = 5
+const SchemaVersion = 6
 
 // Version 6 adds an account recovery table independently of existing
 // credentials, conversations, and workspace data.

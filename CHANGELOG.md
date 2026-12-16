@@ -1,5 +1,9 @@
 # Changelog
 
+## M7.1 · Email-code password recovery
+
+- Added an optional SMTP-backed recovery flow with expiring codes, replay prevention, and prior session revocation.
+
 ## M7 · Local AI workspace and Context Playground
 
 - Added cancellable streaming conversations with persistent history, alternate responses, source attribution, and saving a reply as a Markdown note.

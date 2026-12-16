@@ -13,6 +13,9 @@
 .password-input input { width: 100%; padding-right: 45px !important; }
 .password-input .icon-btn { position: absolute; right: 5px; top: 4px; }
 .auth-switch a { color: var(--accent); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+.auth-form .recovery-secondary { justify-self: start; color: var(--accent); justify-content: start; min-height: 33px; margin: 0; }
+.auth-form .recovery-secondary:disabled { color: var(--muted); opacity: 1; }
+.auth-form .recovery-message { color: var(--text); padding: var(--s2) var(--s3); border-inline-start: 2px solid var(--accent); background: var(--collection); }
 .auth-art { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; padding: clamp(24px, 6vw, 92px); margin: 14px; border-radius: var(--radius-panel); min-width: 0; color: var(--text); background: var(--sidebar); }
 .auth-art-inner { width: min(100%, 580px); min-width: 0; margin: auto; }
 .auth-document { overflow: hidden; border-radius: var(--radius-panel); border: 1px solid var(--border); }

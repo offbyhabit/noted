@@ -1,6 +1,50 @@
 import { expect, test, type Browser, type Page, type TestInfo } from '@playwright/test'
 
 const password = 'a safe Playwright test passphrase'
+
+test('email recovery delivers one reset code and signs out prior sessions', async ({ page }, testInfo) => {
+  const email = await register(page, 'recovery')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/login')
+  await page.getByRole('link', { name: 'Forgot password?' }).click()
+  await expect(page).toHaveURL(/\/reset-password$/)
+  await page.getByLabel('Email address').fill(email)
+  const queued = page.waitForResponse(response => response.url().endsWith('/auth/password-reset/request'))
+  await page.getByRole('button', { name: 'Send reset code' }).click()
+  const accepted = await queued
+  expect(accepted.status()).toBe(202)
+  const headers = { 'X-Noted-Request': '1' }
+  const unknown = await page.request.post('/api/v1/auth/password-reset/request', { headers, data: { email: 'unknown-' + crypto.randomUUID() + '@noted.test' } })
+  expect(unknown.status()).toBe(202)
+  expect(await unknown.json()).toEqual(await accepted.json())
+  const address = 'http://127.0.0.1:4186/code?email=' + encodeURIComponent(email)
+  let code = ''
+  await expect.poll(async () => {
+    const mail = await page.request.get(address)
+    if (!mail.ok()) return false
+    code = (await mail.json()).code
+    return /^[0-9]{8}$/.test(code)
+  }).toBe(true)
+  await expect(page.getByLabel('Reset code')).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('recovery-desktop.png'), animations: 'disabled' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await page.screenshot({ path: testInfo.outputPath('recovery-mobile.png'), animations: 'disabled' })
+  const replacement = 'a new test recovery passphrase'
+  await page.getByLabel('Reset code').fill(code)
+  await page.getByLabel('New password', { exact: true }).fill(replacement)
+  await page.getByLabel('Confirm new password', { exact: true }).fill(replacement)
+  await page.getByRole('button', { name: 'Reset password', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Password updated' })).toBeVisible()
+  expect((await page.request.get('/api/v1/auth/me')).status()).toBe(401)
+  const replay = await page.request.post('/api/v1/auth/password-reset/confirm', { headers, data: { email, code, password: replacement } })
+  expect(replay.status()).toBe(422)
+  await page.getByRole('link', { name: 'Sign in', exact: true }).click()
+  await page.getByLabel('Email address').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(replacement)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page).toHaveURL(/\/app$/)
+})
 async function register(page: Page, prefix: string, email = prefix + Date.now() + '@noted.test') {
   await page.goto('/register')
   await page.getByLabel('Display name').fill('Jamie Tester')
