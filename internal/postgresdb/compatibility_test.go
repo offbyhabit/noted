@@ -12,7 +12,7 @@ func TestAdditiveSchemaCompatibility(t *testing.T) {
 	original := testdb.Open(t, config)
 	ctx := t.Context()
 
-	if _, err := original.ExecContext(ctx, "UPDATE schema_migrations SET version=2"); err != nil {
+	if _, err := original.ExecContext(ctx, "UPDATE schema_migrations SET version=3"); err != nil {
 		t.Fatal(err)
 	}
 	rollback, err := postgresdb.Open(ctx, config)
@@ -25,7 +25,7 @@ func TestAdditiveSchemaCompatibility(t *testing.T) {
 	}
 	for _, query := range []string{
 		"UPDATE schema_migrations SET dirty=true",
-		"UPDATE schema_migrations SET version=3, dirty=false",
+		"UPDATE schema_migrations SET version=4, dirty=false",
 	} {
 		if _, err := original.ExecContext(ctx, query); err != nil {
 			t.Fatal(err)
