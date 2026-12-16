@@ -93,6 +93,15 @@ NOTED_BENCH_HEAP=1 go test -run '^TestIndexRetainedHeap$' -v ./internal/search
 
 Latency percentiles use up to 4,096 observations per operation, with every eighth operation sampled under concurrency. The 100,000-entry vector run had 91 samples, so its tail figure is approximate. Heap measurements compare live Go allocations after garbage collection around both indexes, including the lexical dictionary. Real Markdown corpora, memory limits, and concurrent write patterns will produce different results.
 
+## M3 · Semantic knowledge graphs
+
+**Release candidate.** Graphs use the workspace synchronization protocol and revision conflict handling. PostgreSQL stores graph records and independent node, relationship, source, tag, configuration, and layout rows. The React Flow editor supports typed relationships, Markdown rendering, note links, grouping, import and export, mind map conversion, and a graph explorer with bounded traversal.
+
+- The compatibility release [`46897003d59ed18b5af9b2bc1d4c6161b551287e`](https://github.com/offbyhabit/noted/commit/46897003d59ed18b5af9b2bc1d4c6161b551287e) passed [GitHub Actions](https://github.com/offbyhabit/noted/actions/runs/49789137767), reached [Healthy in Silicon](https://offbyhabit.net/deployments/c700ff38-7be5-4599-a17b-725267e902c5), and passed the authenticated production smoke. It accepts the additive graph schema and defers graph edits while allowing other queued records to sync.
+- A fresh PostgreSQL production dump restored into a separate instance. The isolated upgrade to version 2 preserved the core account, note, revision, sharing, and synchronization fingerprints. The exact rollback build used the upgraded database, deferred an attempted graph write, and persisted a test note. Restarting the M3 application read both the original graph and the rollback note.
+- Graph import preserves links present in the destination workspace. References to missing notes and tags are omitted and reported. Conflicting edits are resolved at the graph revision level, including keeping a separate copy.
+- Traversal builds a bounded in-memory adjacency index from the authorized PostgreSQL graph snapshot. Individual graphs support up to 300 nodes, 900 relationships, and a 512 KiB serialized snapshot. The server caps each traversal at eight hops, 300 nodes, and 3,000 scanned arcs.
+
 ## Later milestones
 
-M3–M9 are queued in [ROADMAP.md](ROADMAP.md).
+M4–M9 are queued in [ROADMAP.md](ROADMAP.md).

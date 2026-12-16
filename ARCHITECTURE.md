@@ -16,3 +16,12 @@ This describes the application, its persistence layer, and its synchronization b
 Account-level row locks and transactional change counters preserve synchronization commit order. The legacy importer copies the SQLite identifiers, hashes, timestamps, cursors, and links into PostgreSQL. Each resident search index is a derived, memory-budgeted account partition. It reconstructs from PostgreSQL on start or first use, applies note and tag changes across devices, and validates the owner, active state, and revision again before returning a result. Weighted BM25 combines term and document frequencies with title and tag weights. The sorted vocabulary supports prefix lookup through binary search. Exact identifiers use hash maps. Bounded query caches contain ranked IDs and revisions, keyed by account, filters, pagination, and index generation.
 
 The native vector interface stores contiguous normalized float32 vectors for an isolated model partition. Exact cosine retrieval costs O(n × d) plus worst-case O(n log k) top-k maintenance. The current note search runs lexical retrieval. Knowledge graphs and provider-generated vectors have separate milestone gates. The PostgreSQL text index remains available for compatible rollback.
+
+
+## Knowledge graphs
+
+A graph is an account-owned, revisioned synchronization record. The same transaction updates the graph, semantic node and relationship rows, note and tag associations, configuration, and canvas layout before publishing its change. Relationships carry their own IDs, direction, label, and revision. Note or tag deletion removes active associations and leaves an unavailable reference in the graph until the owner edits it. Graph deletion cascades through graph-owned rows and preserves referenced notes.
+
+The workspace reuses React Flow and the sanitized Markdown renderer. A graph edit stores a bounded JSON snapshot in the account's existing offline queue. Concurrent edits use the graph revision and can be reconciled with a conflict copy. Markdown and graph import files are validated against the destination account before linking sources.
+
+The traversal endpoint reads one authorized graph snapshot from PostgreSQL and builds immutable outgoing and incoming adjacency lists in Go. Building costs O(V + E) for that graph. A keyed adjacency lookup averages O(1). Traversal is bounded by visited nodes, scanned arcs, and depth, and records the parent relationship for each result. Cycle detection operates on the explored arcs. Graph content and indexes stay within their account boundaries.

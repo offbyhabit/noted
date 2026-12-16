@@ -1,3 +1,5 @@
+import type { KnowledgeGraph } from './knowledge'
+
 export interface User { id: string; name: string; email: string; createdAt: number }
 export interface Note { title: string; body: string; folderId: string; tagIds: string[]; favorite: boolean; state: 'active' | 'archived' | 'trash' }
 export interface Folder { name: string; parentId: string }
@@ -12,7 +14,7 @@ export interface Appearance {
   lineHeight: number; width: number; density: 'comfortable' | 'compact'; radius: number
   code: 'forest' | 'graphite' | 'paper'; canvas: 'dots' | 'lines' | 'plain'; motion: 'system' | 'reduced' | 'full'
 }
-export interface Data { notes: Note; folders: Folder; tags: Tag; mindmaps: MindMap; settings: Appearance }
+export interface Data { notes: Note; folders: Folder; tags: Tag; mindmaps: MindMap; knowledgegraphs: KnowledgeGraph; settings: Appearance }
 export type Kind = keyof Data
 export type Entry<K extends Kind = Kind> = { [T in K]: { kind: T; id: string; revision: number; updatedAt: number; deleted?: boolean; data?: Data[T] } }[K]
 export type Live<K extends Kind> = Entry<K> & { data: Data[K] }

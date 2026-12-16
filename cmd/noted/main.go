@@ -84,9 +84,13 @@ func run(log *slog.Logger) error {
 	if err != nil || residentAccounts < 1 || residentAccounts > 32 || residentAccounts > memoryMiB {
 		return errors.New("SEARCH_RESIDENT_ACCOUNTS must be between 1 and 32 and at most SEARCH_INDEX_MIB")
 	}
+	enableGraphs, err := strconv.ParseBool(env("ENABLE_KNOWLEDGE_GRAPHS", "true"))
+	if err != nil {
+		return errors.New("ENABLE_KNOWLEDGE_GRAPHS must be a boolean")
+	}
 	port := env("PORT", "8080")
 	config := server.Config{PublicURL: env("PUBLIC_URL", "http://localhost:"+port), Registration: registration, TrustedProxies: os.Getenv("TRUSTED_PROXIES"),
-		Search: search.Config{MemoryBytes: int64(memoryMiB) << 20, ResidentAccounts: residentAccounts}}
+		DisableKnowledgeGraphs: !enableGraphs, Search: search.Config{MemoryBytes: int64(memoryMiB) << 20, ResidentAccounts: residentAccounts}}
 	handler, err := server.New(ctx, db, webui.Assets(), config, log)
 	if err != nil {
 		return err

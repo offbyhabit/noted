@@ -22,10 +22,9 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-const schemaVersion = 1
+// SchemaVersion is the latest PostgreSQL migration bundled with this build.
+const SchemaVersion = 2
 
-// Version 2 adds graph tables and preserves every version 1 table and feed.
-// This release can be restored without rolling back those tables or writes.
 const maximumCompatibleSchemaVersion = 2
 
 type Config struct {
@@ -85,7 +84,7 @@ func Migrate(ctx context.Context, url string) error {
 	}
 	defer db.Close()
 	version, dirty, err := readSchema(ctx, db)
-	if err == nil && version > schemaVersion {
+	if err == nil && version > SchemaVersion {
 		if !schemaCompatible(version, dirty) {
 			return errors.New("PostgreSQL schema is not ready")
 		}
@@ -163,7 +162,7 @@ func readSchema(ctx context.Context, db *sql.DB) (version int, dirty bool, err e
 }
 
 func schemaCompatible(version int, dirty bool) bool {
-	return !dirty && version >= schemaVersion && version <= maximumCompatibleSchemaVersion
+	return !dirty && version >= SchemaVersion && version <= maximumCompatibleSchemaVersion
 }
 
 func checkSchema(ctx context.Context, db *sql.DB) error {

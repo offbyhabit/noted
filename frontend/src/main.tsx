@@ -19,6 +19,7 @@ function App() {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
   const [registration, setRegistration] = useState(false)
+  const [graphsEnabled, setGraphsEnabled] = useState(false)
   const [error, setError] = useState('')
   const broadcast = useCallback(() => {
     const channel = new BroadcastChannel('noted-auth')
@@ -39,7 +40,7 @@ function App() {
       } finally { if (!controller.signal.aborted) setLoading(false) }
     }
     void refresh()
-    void api<{ registration: boolean }>('/auth/config', { signal: controller.signal }).then(value => setRegistration(value.registration)).catch(() => {})
+    void api<{ registration: boolean; knowledgeGraphs?: boolean }>('/auth/config', { signal: controller.signal }).then(value => { setRegistration(value.registration); setGraphsEnabled(value.knowledgeGraphs === true) }).catch(() => {})
     channel.onmessage = () => { void refresh() }
     return () => { controller.abort(); channel.close() }
   }, [])
@@ -47,7 +48,7 @@ function App() {
     if (loading) return <Loading />
     if (!user && error) return <div className="launch-state"><Logo /><p>{error}</p><button className="btn primary" onClick={() => location.reload()}>Try again</button></div>
     if (!user) { location.replace('/login'); return <Loading /> }
-    return <Suspense fallback={<Loading />}><Workspace key={user.id} user={user} update={setUser} leave={leave} expired={expired} /></Suspense>
+    return <Suspense fallback={<Loading />}><Workspace key={user.id} graphsEnabled={graphsEnabled} user={user} update={setUser} leave={leave} expired={expired} /></Suspense>
   }
   if (route === '/login' || route === '/register') {
     return <AuthForm registering={route === '/register'} registration={registration} current={user} onAuth={broadcast} />

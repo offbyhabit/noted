@@ -30,6 +30,7 @@ The runtime image contains the static noted binary and trust roots. Use `docker 
 | `MIGRATION_DATABASE_URL` | Optional PostgreSQL URL for the role that owns the schema |
 | `DB_MAX_OPEN` | Maximum pooled connections, defaults to 12 |
 | `DB_MAX_IDLE` | Maximum idle connections, defaults to the smaller of four and `DB_MAX_OPEN` |
+| `ENABLE_KNOWLEDGE_GRAPHS` | Enable the private graph workspace and synchronization, defaults to true |
 | `SEARCH_INDEX_MIB` | Estimated lexical index budget across resident accounts in MiB, defaults to 128 |
 | `SEARCH_RESIDENT_ACCOUNTS` | Maximum resident account indexes, defaults to four, which gives each workspace a 32 MiB estimated index budget |
 | `PORT` | `8080` |
@@ -105,6 +106,12 @@ Record the last healthy SHA and the corresponding Silicon deployment before prom
 The M3 rollout uses an additive PostgreSQL migration. Its rollback release accepts both schema versions 1 and 2, continues to serve notes, and returns a retryable response for pending knowledge graph mutations. After version 2 accepts writes, retain the additive tables and use the verified rollback release SHA recorded in [MILESTONES.md](MILESTONES.md).
 
 An application-only rollback requires schema and data compatibility. The release's migration runbook governs recovery across incompatible schema changes. When restoring a backup, keep the current volume intact so writes accepted after the backup can be recovered.
+
+## Deploy the knowledge graph migration
+
+Take a consistent PostgreSQL dump before promoting the first version 2 release. Restore it into an isolated database, run the release's `migrate-schema` command, and check that the verified rollback release can still read it. Migrations create new graph tables and preserve the old tables, note payloads, and synchronization history. The first version 2 startup applies the migration and only reports ready after it succeeds.
+
+The schema-compatible rollback build is [`46897003d59ed18b5af9b2bc1d4c6161b551287e`](https://github.com/offbyhabit/noted/commit/46897003d59ed18b5af9b2bc1d4c6161b551287e). Deploy that exact SHA if the graph release fails after applying version 2. Keep the PostgreSQL volume and migration intact. Graph data remains in PostgreSQL and cached edits resume once graph synchronization is available. Keep the version 2 tables in normal PostgreSQL backups.
 
 ## Run PostgreSQL in Silicon
 

@@ -174,10 +174,13 @@ func verifyEmptyTarget(ctx context.Context, target *sql.Tx) error {
 	var version int
 	var dirty bool
 	if err := target.QueryRowContext(ctx, "SELECT version,dirty FROM schema_migrations").Scan(&version, &dirty); err != nil ||
-		version != 1 || dirty {
-		return errors.New("target must have a clean noted PostgreSQL schema at version 1")
+		version < 1 || version > postgresdb.SchemaVersion || dirty {
+		return errors.New("target must have a clean, supported noted PostgreSQL schema")
 	}
 	names := []string{"sync_counters"}
+	if version >= 2 {
+		names = append(names, "knowledge_graphs")
+	}
 	for _, table := range tables {
 		names = append(names, table.name)
 	}

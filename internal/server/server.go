@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"noted/internal/auth"
 	"noted/internal/folders"
+	"noted/internal/knowledge"
 	"noted/internal/middleware"
 	"noted/internal/mindmaps"
 	"noted/internal/notes"
@@ -32,10 +33,11 @@ import (
 )
 
 type Config struct {
-	PublicURL      string
-	Registration   bool
-	TrustedProxies string
-	Search         search.Config
+	PublicURL              string
+	Registration           bool
+	TrustedProxies         string
+	Search                 search.Config
+	DisableKnowledgeGraphs bool
 }
 type Server struct {
 	store     storage.Store
@@ -60,6 +62,9 @@ func New(ctx context.Context, db *postgresdb.Database, assets fs.FS, cfg Config,
 	}
 	cfg.PublicURL = u.Scheme + "://" + u.Host
 	store := storage.Store{DB: db, Domains: map[string]storage.Domain{"notes": notes.Domain, "folders": folders.Domain, "tags": tags.Domain, "mindmaps": mindmaps.Domain, "settings": settings.Domain}}
+	if !cfg.DisableKnowledgeGraphs {
+		store.Domains[knowledge.Kind] = knowledge.Domain
+	}
 	s := &Server{store: store, engine: &syncengine.Engine{Store: store}, shares: shares.Store{DB: db}, config: cfg, secure: u.Scheme == "https", log: log, ctx: ctx, hashSlots: make(chan struct{}, 2)}
 	if s.dummyHash, err = auth.Hash(uuid.NewString()); err != nil {
 		return nil, err
@@ -107,7 +112,7 @@ func New(ctx context.Context, db *postgresdb.Database, assets fs.FS, cfg Config,
 			middleware.JSON(w, 200, identity.User)
 		})
 		r.Get("/auth/config", func(w http.ResponseWriter, _ *http.Request) {
-			middleware.JSON(w, 200, map[string]bool{"registration": cfg.Registration})
+			middleware.JSON(w, 200, map[string]bool{"registration": cfg.Registration, "knowledgeGraphs": !cfg.DisableKnowledgeGraphs})
 		})
 		r.Post("/auth/register", s.authenticate(true))
 		r.Post("/auth/login", s.authenticate(false))
@@ -122,6 +127,10 @@ func New(ctx context.Context, db *postgresdb.Database, assets fs.FS, cfg Config,
 		r.Delete("/sessions/{id}", s.protected(s.revoke))
 		r.Get("/search", s.protected(s.search))
 		r.Get("/search/diagnostics", s.protected(s.searchDiagnostics))
+		r.Get("/notes/shared", s.protected(s.sharedNotes))
+		if !cfg.DisableKnowledgeGraphs {
+			r.Get("/knowledgegraphs/{id}/traverse", s.protected(s.traverseGraph))
+		}
 		r.Get("/notes/{id}/revisions", s.protected(s.revisions))
 		r.Get("/notes/{id}/share", s.protected(s.shareStatus))
 		r.Put("/notes/{id}/share", s.protected(s.changeShare))

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"noted/internal/knowledge"
 	"noted/internal/middleware"
 	"noted/internal/sessions"
 	"noted/internal/storage"
@@ -33,7 +34,7 @@ func (s *Server) push(w http.ResponseWriter, r *http.Request, i sessions.Identit
 	if !middleware.Decode(w, r, &request) {
 		return
 	}
-	if request.Mutation.Kind == "knowledgegraphs" {
+	if request.Mutation.Kind == knowledge.Kind {
 		if _, supported := s.store.Domains[request.Mutation.Kind]; !supported {
 			middleware.JSON(w, 503, map[string]string{
 				"error": "Knowledge graph synchronization is temporarily unavailable.",

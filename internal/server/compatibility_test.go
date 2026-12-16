@@ -9,7 +9,7 @@ import (
 )
 
 func TestGraphMutationCanRetryAfterRollback(t *testing.T) {
-	app := start(t, testdb.Config(t))
+	app := startWithGraphConfig(t, testdb.Config(t), true)
 	owner := browser(t, app.URL)
 	register(t, owner, "rollback@example.test")
 	mutation := storage.Mutation{Kind: "knowledgegraphs", ID: uuid.NewString(), RecordID: uuid.NewString(), Base: 0}

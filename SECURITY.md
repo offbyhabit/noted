@@ -18,6 +18,8 @@ Permanent note deletion removes the payload, revisions, search entries, and asso
 
 Search and its diagnostics use the account derived from the authenticated session. In-memory search indexes hold derived terms and account-scoped metadata. Result caches hold ranked IDs and revisions for the one account and index generation. Search rechecks source ownership, active state, and revision in the same read-only database snapshot before returning private notes. The application uses bounded search requests, index budgets, and account eviction. Standard logs omit search text, indexed terms, and cached IDs.
 
+Knowledge graph records and traversal use the authenticated owner and graph ID. Composite foreign keys scope relationships, note links, and tag associations to that owner. Cross-account source IDs are rejected. The graph API bounds payloads, graph size, and traversal work. Public note responses omit private graphs, covered sources, metadata, and instructions. Markdown in graph nodes uses the same sanitizer as notes.
+
 ## Release security
 
 Candidate workflows have read-only repository permissions and use disposable test data. The release gates cover Go and npm dependencies, repository history, and high and critical findings in the runtime image. Keep credentials out of Git and runner logs. The public GitHub workflow has access only to build-time inputs. Silicon's GitHub integration holds its own deployment credentials.

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Browser, type Page, type TestInfo } from '@playwright/test'
 
 const password = 'a safe Playwright test passphrase'
 async function register(page: Page, prefix: string) {
@@ -26,7 +26,8 @@ async function writeNote(page: Page, title: string, body: string) {
   await page.getByRole('textbox', { name: 'Markdown source' }).fill(body)
   await expect(page.locator('.sync-indicator')).toHaveText('Synced')
 }
-test('Markdown, safe rendering, notebook organization, appearance, and mind map', async ({ page }) => {
+test('Markdown, notebook organization, mind maps, and semantic graphs', async ({ page, browser }, testInfo) => {
+  test.setTimeout(100_000)
   await register(page, 'writing')
   await writeNote(page, 'Field notebook', '## Rosemary\n\n- [x] Sketch beds\n\n$x^2$\n\n```js\nconst plant = "rosemary";\n```\n\n```mermaid\ngraph LR\nA[Seeds] --> B[Garden]\n```\n\n<script>console.log("raw html marker")</script>')
   await page.getByRole('button', { name: 'Read', exact: true }).click()
@@ -70,6 +71,7 @@ test('Markdown, safe rendering, notebook organization, appearance, and mind map'
   await expect(page.locator('.sync-indicator')).toHaveText('Synced')
   await page.reload()
   await expect(page.locator('.workspace')).toHaveAttribute('data-accent', 'clay')
+  await test.step('Create, traverse, import, and synchronize a knowledge graph', async () => verifyKnowledgeGraph(page, browser, testInfo))
 })
 test('two devices preserve a concurrent offline edit, resolve it, and sync deletion', async ({ page, browser, context }) => {
   const email = await register(page, 'sync')
@@ -207,7 +209,7 @@ test('appearance overrides and native search diagnostics', async ({ page }, test
     await search.fill('cafe repli')
     await expect(page.getByRole('dialog', { name: 'Search and commands' }).getByRole('button', { name: /Café replication/ })).toBeVisible()
     await search.fill('Search diagnostics')
-    await page.getByRole('button', { name: 'Search diagnostics', exact: true }).click()
+    await page.getByRole('dialog', { name: 'Search and commands' }).getByRole('button', { name: 'Search diagnostics', exact: true }).click()
     const diagnostics = page.getByRole('region', { name: 'Search diagnostics' })
     await expect(diagnostics.getByText('Ready', { exact: true })).toBeVisible()
     await expect(diagnostics.getByText('Indexed notes', { exact: true }).locator('..').locator('dd')).toHaveText('1')
@@ -554,4 +556,124 @@ async function checkSyntaxGrammars(page: Page) {
     await expect(block.locator('[class^=syntax-]').first()).toBeVisible()
     await expect(block.locator('code')).toHaveJSProperty('textContent', code + '\n')
   }
+}
+
+async function verifyKnowledgeGraph(page: Page, browser: Browser, testInfo: TestInfo) {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('button', { name: 'Graphite', exact: true }).click()
+  await page.getByRole('button', { name: 'Mind maps', exact: true }).click()
+  await page.getByRole('button', { name: /Untitled mind map/ }).click()
+  await page.getByRole('button', { name: 'Convert mind map to knowledge graph' }).click()
+  await expect(page.getByRole('region', { name: 'Knowledge graph editor' }).getByText('2 nodes · 1 relationship')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Knowledge graphs', exact: true }).click()
+  await page.getByRole('region', { name: 'Knowledge graphs', exact: true }).getByRole('button', { name: 'New knowledge graph' }).click()
+  await page.getByRole('dialog', { name: 'New knowledge graph' }).getByLabel('Name').fill('Release knowledge')
+  await page.getByRole('button', { name: 'Create graph', exact: true }).click()
+  const canvas = page.getByRole('region', { name: 'Knowledge graph editor' })
+  await canvas.getByRole('button', { name: 'Add first node' }).click()
+  const inspector = canvas.getByRole('complementary', { name: 'Node inspector' })
+  await inspector.getByLabel('Node title').fill('Release pipeline')
+  await inspector.getByLabel('Group').fill('Delivery')
+  await inspector.getByRole('button', { name: 'Content', exact: true }).click()
+  await inspector.getByLabel('Node Markdown').fill('| Stage | Status |\n| --- | --- |\n| Build | Ready |\n\n```go\npackage release\n```')
+  await expect(inspector.getByRole('cell', { name: 'Ready' })).toBeVisible()
+  await expect(inspector.locator('.syntax-keyword').filter({ hasText: /^package$/ })).toBeVisible()
+  await inspector.getByRole('button', { name: 'Sources' }).click()
+  await inspector.getByLabel('Link an existing note').selectOption({ label: 'Field notebook' })
+  await inspector.getByRole('button', { name: 'Save node' }).click()
+  await canvas.getByRole('button', { name: 'Add knowledge node' }).click()
+  await inspector.getByLabel('Node title').fill('Restore runbook')
+  await inspector.getByLabel('Node type').selectOption('instruction')
+  await inspector.getByRole('button', { name: 'Save node' }).click()
+  await canvas.getByRole('button', { name: 'Add relationship' }).click()
+  const relation = canvas.getByRole('complementary', { name: 'Relationship inspector' })
+  await relation.getByLabel('Relationship type').selectOption('requires')
+  await relation.getByLabel('Relationship label').fill('Requires a backup')
+  await relation.getByLabel('Bidirectional').check()
+  await relation.getByRole('button', { name: 'Save relationship' }).click()
+  await expect(canvas.getByText('2 nodes · 1 relationship')).toBeVisible()
+  await canvas.getByRole('button', { name: 'Undo graph edit' }).click()
+  await expect(canvas.getByText('2 nodes · 0 relationships')).toBeVisible()
+  await canvas.getByRole('button', { name: 'Redo graph edit' }).click()
+  await expect(canvas.getByText('2 nodes · 1 relationship')).toBeVisible()
+  await canvas.getByRole('button', { name: 'Automatic graph layout' }).click()
+  await expect(page.locator('.sync-indicator')).toHaveText('Synced')
+  await canvas.getByRole('button', { name: 'Explore graph' }).click()
+  const explorer = canvas.getByRole('complementary', { name: 'Graph explorer' })
+  await explorer.getByRole('searchbox', { name: 'Search nodes' }).fill('Restore')
+  await expect(explorer.getByRole('button', { name: 'Edit Restore runbook' })).toBeVisible()
+  await expect(explorer.getByRole('button', { name: 'Edit Release pipeline' })).toHaveCount(0)
+  await explorer.getByRole('searchbox', { name: 'Search nodes' }).fill('')
+  await explorer.getByLabel('Relationship filter').selectOption('requires')
+  await explorer.getByRole('button', { name: 'Trace paths' }).click()
+  await expect(explorer.getByText('2 nodes · 2 edges scanned')).toBeVisible()
+  await expect.poll(() => graphCardsInView(page)).toBe(2)
+  await page.screenshot({ path: testInfo.outputPath('knowledge-graph-desktop-dark.png') })
+  await explorer.getByRole('button', { name: 'Close graph explorer' }).click()
+  await canvas.getByLabel('Graph actions').click()
+  const exportFile = page.waitForEvent('download')
+  await canvas.getByRole('button', { name: 'Export graph JSON' }).click()
+  const exported = testInfo.outputPath('release.knowledge.json')
+  await (await exportFile).saveAs(exported)
+  await page.getByLabel('Knowledge graph JSON file').setInputFiles(exported)
+  const library = page.getByRole('region', { name: 'Knowledge graphs', exact: true })
+  await expect(library.getByRole('button', { name: /Release knowledge/ })).toHaveCount(2)
+  await expect(page.locator('.sync-indicator')).toHaveText('Synced')
+  await canvas.getByLabel('Graph actions').click()
+  await canvas.getByRole('button', { name: 'Delete graph', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Delete knowledge graph?' }).getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(library.getByRole('button', { name: /Release knowledge/ })).toHaveCount(1)
+
+  const peer = await browser.newContext({ storageState: await page.context().storageState() })
+  try {
+    const remote = await peer.newPage()
+    await remote.goto('/app')
+    await expect(remote.locator('.sync-indicator')).toHaveText('Synced')
+    await remote.getByRole('button', { name: 'Knowledge graphs', exact: true }).click()
+    await remote.getByRole('button', { name: /Release knowledge/ }).click()
+    await expect(remote.getByRole('region', { name: 'Knowledge graph editor' }).getByText('2 nodes · 1 relationship')).toBeVisible()
+    await peer.setOffline(true)
+    await renameGraph(remote, 'Offline knowledge draft')
+    await library.getByRole('button', { name: /Release knowledge/ }).click()
+    await renameGraph(page, 'Verified knowledge')
+    await expect(page.locator('.sync-indicator')).toHaveText('Synced')
+    await peer.setOffline(false)
+    await expect(remote.locator('.sync-indicator')).toContainText('Conflict detected')
+    await remote.locator('.sync-indicator').click()
+    await remote.getByRole('dialog', { name: 'Synchronization' }).getByRole('button', { name: 'Keep both' }).click()
+    await expect(library.getByRole('button', { name: /Offline knowledge draft \(conflict copy\)/ })).toBeVisible()
+    await expect(library.getByRole('button', { name: /Verified knowledge/ })).toBeVisible()
+  } finally { await peer.close() }
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('button', { name: 'Reset to defaults' }).click()
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: 'Open navigation' }).click()
+  await page.getByRole('button', { name: 'Knowledge graphs', exact: true }).click()
+  await library.getByRole('button', { name: /Verified knowledge/ }).click()
+  await expect(canvas).toBeVisible()
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await expect.poll(() => graphCardsInView(page)).toBe(2)
+  await page.screenshot({ path: testInfo.outputPath('knowledge-graph-mobile-light.png') })
+}
+
+async function renameGraph(page: Page, name: string) {
+  const canvas = page.getByRole('region', { name: 'Knowledge graph editor' })
+  await canvas.getByLabel('Graph actions').click()
+  await canvas.getByRole('button', { name: 'Graph settings', exact: true }).click()
+  await canvas.getByLabel('Graph title').fill(name)
+  await canvas.getByRole('button', { name: 'Save graph settings' }).click()
+}
+
+async function graphCardsInView(page: Page) {
+  return page.locator('.knowledge-canvas').evaluate(canvas => {
+    const area = canvas.getBoundingClientRect()
+    return [...canvas.querySelectorAll('.knowledge-card')].filter(card => {
+      const bounds = card.getBoundingClientRect()
+      return bounds.left >= area.left && bounds.right <= area.right && bounds.top >= area.top && bounds.bottom <= area.bottom
+    }).length
+  })
 }

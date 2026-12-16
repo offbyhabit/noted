@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type CSSProperties, type ReactNode } from 'react'
-import { Archive, ArrowLeft, ChevronDown, ChevronRight, Cloud, CloudCheck, CloudOff, Command, Copy, Download, FileText, FolderClosed, FolderPlus, FolderTree, History, ChevronUp, LogOut, Maximize2, Network, PanelLeft, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Star, Tag, UserRound, Trash2, Upload, WifiOff, X } from 'lucide-react'
+import { Archive, ArrowLeft, ChevronDown, ChevronRight, Cloud, CloudCheck, CloudOff, Command, Copy, Download, FileText, FolderClosed, FolderPlus, FolderTree, GitBranch, History, ChevronUp, LogOut, Maximize2, Network, PanelLeft, PanelLeftClose, PanelLeftOpen, Plus, Radio, RefreshCw, Search, Settings, Star, Tag, UserRound, Trash2, Upload, WifiOff, X } from 'lucide-react'
 import { api } from './api'
 import { Account } from './Account'
 import { AppearanceSettings, defaultLocalAppearance, Surface, validLocalAppearance } from './appearance'
@@ -7,6 +7,7 @@ import { NoteDocument } from './NoteDocument'
 import { NoteExplorer } from './NoteExplorer'
 import { ShareDialog } from './ShareDialog'
 import { SearchDiagnostics } from './SearchDiagnostics'
+import { copyGraph, emptyGraph, fromMindMap, importGraph, type KnowledgeGraph } from './knowledge'
 import { defaultPaneLayout, useDevicePreference, validPaneLayout } from './device-preferences'
 import { NavigationItem, PaneResizer, SyncIndicator } from './workspace-ui'
 import { defaults, download, fileName, newNote, recordKey, uid, type Appearance, type Data, type Entry, type Kind, type Live, type MindMap, type Mode, type Mutation, type Note, type User } from './model'
@@ -14,14 +15,20 @@ import { live, SyncClient, type Conflict } from './sync'
 import { ContextMenu, Empty, Logo, Modal, nameInitial } from './ui'
 
 const MapCanvas = lazy(() => import('./MindMap').then(module => ({ default: module.MapCanvas })))
-type View = 'all' | 'favorites' | 'recent' | 'archived' | 'trash' | 'maps' | 'settings' | `folder:${string}` | `tag:${string}`
+const GraphEditor = lazy(() => import('./KnowledgeGraphEditor').then(module => ({ default: module.KnowledgeGraphEditor })))
+type View = 'graphs' | 'shared' | 'all' | 'favorites' | 'recent' | 'archived' | 'trash' | 'maps' | 'settings' | `folder:${string}` | `tag:${string}`
 type Prompt = { title: string; label?: string; value?: string; text?: string; confirmLabel?: string; action: (value: string) => void; destructive?: boolean }
 const navigation = [
   ['all', 'All notes', FileText, 'blue'], ['favorites', 'Favorites', Star, 'amber'], ['recent', 'Recently edited', History, 'teal'],
-  ['maps', 'Mind maps', Network, 'lavender'], ['archived', 'Archive', Archive, 'slate'], ['trash', 'Trash', Trash2, 'red'],
+  ['archived', 'Archive', Archive, 'slate'], ['trash', 'Trash', Trash2, 'red'],
 ] as const
 
-export function Workspace({ user, update, leave, expired }: { user: User; update: (user: User) => void; leave: () => void; expired: () => void }) {
+const features = [
+  ['maps', 'Mind maps', Network, 'lavender'], ['graphs', 'Knowledge graphs', GitBranch, 'teal'], ['shared', 'Shared notes', Radio, 'blue'],
+] as const
+const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean'
+
+export function Workspace({ user, update, leave, expired, graphsEnabled }: { user: User; graphsEnabled: boolean; update: (user: User) => void; leave: () => void; expired: () => void }) {
   const client = useMemo(() => new SyncClient(user.id, expired), [user.id, expired])
   const state = useSyncExternalStore(client.subscribe, client.getSnapshot)
   useEffect(() => { client.start(); return () => client.stop() }, [client])
@@ -29,11 +36,17 @@ export function Workspace({ user, update, leave, expired }: { user: User; update
   const folders = useMemo(() => live(state.records, 'folders').sort((a, b) => a.data.name.localeCompare(b.data.name)), [state.records])
   const tags = useMemo(() => live(state.records, 'tags').sort((a, b) => a.data.name.localeCompare(b.data.name)), [state.records])
   const maps = useMemo(() => live(state.records, 'mindmaps').sort((a, b) => b.updatedAt - a.updatedAt), [state.records])
+  const graphs = useMemo(() => live(state.records, 'knowledgegraphs').sort((a, b) => b.updatedAt - a.updatedAt), [state.records])
   const appearance = live(state.records, 'settings')[0]?.data ?? defaults
   const [localAppearance, saveLocalAppearance] = useDevicePreference(user.id, 'custom-colors', defaultLocalAppearance, validLocalAppearance)
   const [view, setView] = useState<View>('all')
   const [noteId, setNoteId] = useState('')
   const [mapId, setMapId] = useState('')
+  const [graphId, setGraphId] = useState('')
+  const [featuresOpen, setFeaturesOpen] = useDevicePreference(user.id, 'features-open', true, isBoolean)
+  const [sharedNoteIds, setSharedNoteIds] = useState<string[] | null>(null)
+  const [sharedError, setSharedError] = useState('')
+  const [sharedRefresh, setSharedRefresh] = useState(0)
   const [mode, setMode] = useState<Mode>('source')
   const [layout, setLayout] = useDevicePreference(user.id, 'pane-layout', defaultPaneLayout, validPaneLayout)
   const { navigationCollapsed: collapsed, explorerCollapsed } = layout
@@ -53,20 +66,37 @@ export function Workspace({ user, update, leave, expired }: { user: User; update
   const [drop, setDrop] = useState('')
   const note = notes.find(item => item.id === noteId)
   const map = maps.find(item => item.id === mapId)
+  const graph = graphs.find(item => item.id === graphId)
   const localFile = useRef<HTMLInputElement>(null)
+  const graphFile = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (view !== 'shared') return
+    const controller = new AbortController()
+    async function loadShares() {
+      try {
+        const ids = await api<string[]>('/notes/shared', { account: user.id, signal: controller.signal })
+        if (!controller.signal.aborted) { setSharedNoteIds(ids); setSharedError('') }
+      } catch (error) {
+        if (!controller.signal.aborted) setSharedError(error instanceof Error ? error.message : 'Could not load shared notes.')
+      }
+    }
+    void loadShares()
+    const timer = window.setInterval(() => void loadShares(), 15_000)
+    return () => { controller.abort(); window.clearInterval(timer) }
+  }, [view, user.id, sharedRefresh])
   const lastCreatedFolder = view.startsWith('folder:') ? view.slice(7) : ''
   const capture = useCallback((error: unknown) => setNotice(error instanceof Error ? error.message : 'Your changes could not be saved.'), [])
   const save = useCallback(<K extends Kind>(kind: K, id: string, data: Data[K], base?: number) => client.save(kind, id, data, base).catch(error => { capture(error); throw error }), [client, capture])
   const quietly = useCallback(<K extends Kind>(kind: K, id: string, data: Data[K], base?: number) => { void save(kind, id, data, base).catch(() => {}) }, [save])
   const remove = (kind: Kind, id: string) => { void client.remove(kind, id).catch(capture) }
-  const switchView = (next: View) => { setView(next); setNoteId(''); setMapId(''); setMobileNav(false); setFocus(false) }
-  const openNote = useCallback((id: string) => { setNoteId(id); setMobileNav(false); setMapId('') }, [])
+  const switchView = (next: View) => { setView(next); setNoteId(''); setMapId(''); setGraphId(''); setMobileNav(false); setFocus(false) }
+  const openNote = useCallback((id: string) => { setNoteId(id); setMobileNav(false); setMapId(''); setGraphId('') }, [])
   function newWorkspaceNote(title?: string, body?: string, folderId = lastCreatedFolder) {
     const id = uid()
     const data = newNote(title, body, folderId)
     if (view.startsWith('tag:')) data.tagIds = [view.slice(4)]
     quietly('notes', id, data)
-    if (view === 'maps' || view === 'settings' || view === 'trash' || view === 'archived' || view === 'favorites') setView('all')
+    if (view === 'graphs' || view === 'shared' || view === 'maps' || view === 'settings' || view === 'trash' || view === 'archived' || view === 'favorites') setView('all')
     openNote(id); setMode('source')
     return id
   }
@@ -74,6 +104,29 @@ export function Workspace({ user, update, leave, expired }: { user: User; update
     const id = uid()
     quietly('mindmaps', id, { title: 'Untitled mind map', nodes: [{ id: uid(), label: 'Main idea', color: 'mint', noteId: '', x: 0, y: 0 }], edges: [] })
     switchView('maps'); setMapId(id)
+  }
+  function openGraph(data = emptyGraph()) {
+    const id = uid()
+    quietly('knowledgegraphs', id, data)
+    switchView('graphs')
+    setGraphId(id)
+  }
+  function newGraph() {
+    setPrompt({ title: 'New knowledge graph', label: 'Name', value: 'Untitled knowledge graph', confirmLabel: 'Create graph', action: name => openGraph(emptyGraph(name)) })
+  }
+  async function importKnowledge(file?: File) {
+    if (!file) return
+    const result = await importGraph(file, new Set(notes.map(note => note.id)), new Set(tags.map(tag => tag.id)))
+    openGraph(result.graph)
+    if (result.unresolved) setNotice(result.unresolved + (result.unresolved === 1 ? ' source link was unavailable.' : ' source links were unavailable.'))
+  }
+  function convertMap(map: MindMap) {
+    openGraph(fromMindMap(map, new Set(notes.map(note => note.id))))
+  }
+  async function createFromGraph(title: string, body: string) {
+    const id = uid()
+    await save('notes', id, newNote(title, body))
+    return id
   }
   function folderPrompt(parentId: string) {
     setPrompt({ title: parentId ? 'New subfolder' : 'New notebook', label: 'Name', action: name => {
@@ -166,11 +219,12 @@ export function Workspace({ user, update, leave, expired }: { user: User; update
     if (view === 'archived') return item.data.state === 'archived'
     if (item.data.state !== 'active') return false
     if (view === 'favorites') return item.data.favorite
+    if (view === 'shared') return sharedNoteIds?.includes(item.id) ?? false
     if (view.startsWith('folder:')) return item.data.folderId === view.slice(7)
     if (view.startsWith('tag:')) return item.data.tagIds.includes(view.slice(4))
     return true
   }).slice(0, view === 'recent' ? 30 : undefined)
-  const viewTitle = navigation.find(item => item[0] === view)?.[1] ?? folders.find(item => view === 'folder:' + item.id)?.data.name ?? tags.find(item => view === 'tag:' + item.id)?.data.name ?? 'Settings'
+  const viewTitle = navigation.find(item => item[0] === view)?.[1] ?? features.find(item => item[0] === view)?.[1] ?? folders.find(item => view === 'folder:' + item.id)?.data.name ?? tags.find(item => view === 'tag:' + item.id)?.data.name ?? 'Settings'
   const folderRows = (parent = '', depth = 0): ReactNode => depth > 24 ? null : folders.filter(folder => folder.data.parentId === parent).map(folder => {
     const expanded = !closedFolders.includes(folder.id)
     const children = folders.some(item => item.data.parentId === folder.id)
@@ -229,8 +283,10 @@ export function Workspace({ user, update, leave, expired }: { user: User; update
   const StatusIcon = state.status === 'Synced' ? CloudCheck : state.status === 'Offline' ? WifiOff : state.status === 'Synchronization failed' ? CloudOff : Cloud
   const settingsPage = view === 'settings'
   const mapPage = view === 'maps'
+  const graphPage = view === 'graphs'
+  const sharedPage = view === 'shared'
   const paneVariables = { '--sidebar-width': layout.navigationWidth + 'px', '--explorer-width': layout.explorerWidth + 'px' } as CSSProperties
-  return <Surface appearance={appearance} local={localAppearance} variables={paneVariables} className={`workspace ${collapsed ? 'sidebar-collapsed' : ''} ${explorerCollapsed ? 'explorer-collapsed' : ''} ${mobileNav ? 'mobile-nav-open' : ''} ${focus ? 'focus-mode' : ''} ${note || map ? 'has-selection' : ''} ${settingsPage ? 'settings-view' : ''}`}>
+  return <Surface appearance={appearance} local={localAppearance} variables={paneVariables} className={`workspace ${collapsed ? 'sidebar-collapsed' : ''} ${explorerCollapsed ? 'explorer-collapsed' : ''} ${mobileNav ? 'mobile-nav-open' : ''} ${focus ? 'focus-mode' : ''} ${note || map || graph ? 'has-selection' : ''} ${settingsPage ? 'settings-view' : ''}`}>
     <a className="skip-link" href="#workspace-main">Skip to workspace</a>
     {mobileNav && <button className="sidebar-overlay" onClick={() => setMobileNav(false)} aria-label="Close navigation" />}
     <aside className="workspace-sidebar" id="workspace-navigation">
@@ -239,6 +295,16 @@ export function Workspace({ user, update, leave, expired }: { user: User; update
       <button className="btn primary new-note" title="New note" aria-label="New note" onClick={() => newWorkspaceNote()}><Plus size={19} /><span>New note</span></button>
       <nav aria-label="Workspace navigation" className="workspace-nav">
         {navigation.map(([id, label, Icon, tone]) => <NavigationItem key={id} icon={Icon} tone={tone} selected={view === id} onClick={() => switchView(id)} onDragOver={id === 'all' ? event => { event.preventDefault(); setDrop('all') } : undefined} onDragLeave={() => setDrop('')} onDrop={id === 'all' ? event => dropTo(event, '') : undefined} data-drop={id === 'all' && drop === 'all'}>{label}</NavigationItem>)}
+        <div className="sidebar-features">
+          <button type="button" className="sidebar-feature-toggle" aria-controls="workspace-features" aria-expanded={featuresOpen} onClick={() => setFeaturesOpen(value => !value)}>
+            Features{featuresOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          </button>
+          <div id="workspace-features" className={featuresOpen ? 'feature-actions' : 'feature-actions feature-actions-closed'}>
+            {features.filter(([id]) => id !== 'graphs' || graphsEnabled).map(([id, label, Icon, tone]) =>
+              <NavigationItem key={id} icon={Icon} tone={tone} selected={view === id} onClick={() => switchView(id)}>{label}</NavigationItem>)}
+            <NavigationItem icon={Search} tone="neutral" selected={settingsPage && settings === 'search'} onClick={() => { setSettings('search'); switchView('settings') }}>Search diagnostics</NavigationItem>
+          </div>
+        </div>
         <div className="rail-notebooks"><NavigationItem icon={FolderTree} tone="neutral" selected={view.startsWith('folder:')} onClick={() => { switchView('all'); setBrowseRequest(value => value + 1); if (explorerCollapsed) toggleExplorer() }}>Browse notebooks</NavigationItem></div>
         <div className="sidebar-library">
         <div className="sidebar-heading"><span>Notebooks</span><button className="icon-btn" title="New notebook" aria-label="New notebook" onClick={() => folderPrompt('')}><FolderPlus size={16} /></button></div>
@@ -266,24 +332,39 @@ export function Workspace({ user, update, leave, expired }: { user: User; update
         {settings === 'appearance' ? <AppearanceSettings value={appearance} local={localAppearance} saveLocal={saveLocalAppearance} save={(value: Appearance) => quietly('settings', 'appearance', value)} /> : settings === 'search' ? <SearchDiagnostics key={user.id} account={user.id} /> : <Account user={user} update={update} leave={leave} pending={state.pending} localExport={() => client.localExport()} clearLocal={() => client.clearLocal()} />}</div>
         : <div className="workspace-content">
           <section className="notes-pane" id="workspace-explorer" aria-label={viewTitle}>
-            <header className="notes-pane-header"><div><h1>{viewTitle}</h1><p>{mapPage ? maps.length + (maps.length === 1 ? ' map' : ' maps') : visibleNotes.length + (visibleNotes.length === 1 ? ' note' : ' notes')}</p></div>
+            <header className={graphPage ? "notes-pane-header graph-library-header" : "notes-pane-header"}><div><h1>{viewTitle}</h1><p>{graphPage ? graphs.length + (graphs.length === 1 ? ' graph' : ' graphs') : mapPage ? maps.length + (maps.length === 1 ? ' map' : ' maps') : visibleNotes.length + (visibleNotes.length === 1 ? ' note' : ' notes')}</p></div>
               <div className="explorer-header-tools">
                 {view === 'trash' ? <button type="button" className="btn subtle small trash-danger" disabled={visibleNotes.length === 0} onClick={() => confirmDelete(visibleNotes, undefined, true)}>Empty trash</button>
+                  : graphPage ? <><button type="button" className="icon-btn" aria-label="New knowledge graph" title="New knowledge graph" onClick={newGraph}><Plus size={18} /></button>
+                    <button type="button" className="icon-btn" aria-label="Import graph JSON" title="Import graph JSON" onClick={() => graphFile.current?.click()}><Upload size={16} /></button></>
+                  : sharedPage ? <button type="button" className="icon-btn" aria-label="Refresh shared notes" title="Refresh shared notes" onClick={() => setSharedRefresh(value => value + 1)}><RefreshCw size={16} /></button>
                   : mapPage ? <button className="icon-btn" aria-label="New mind map" title="New mind map" onClick={makeMap}><Plus size={18} /></button>
                   : <button className="icon-btn" aria-label="Import Markdown" title="Import Markdown" onClick={() => localFile.current?.click()}><Upload size={16} /></button>}
                 <button type="button" className="icon-btn explorer-collapse" aria-label="Collapse note explorer" title="Collapse note explorer" onClick={toggleExplorer}><PanelLeftClose size={17} /></button>
               </div>
             </header>
-            {mapPage ? <div className="explorer-items">{maps.length > 0 ? maps.map(item => <button key={item.id} className={'note-row ' + (mapId === item.id ? 'selected' : '')} onClick={() => setMapId(item.id)}><span className="soft-icon"><Network size={16} /></span><span><strong>{item.data.title}</strong><small>{item.data.nodes.length} nodes</small></span></button>) : <Empty icon={Network} title="No mind maps yet"><button className="btn subtle small" onClick={makeMap}>Create a mind map</button></Empty>}</div>
+            {graphPage ? <div className="explorer-items">{graphs.length ? graphs.map(item => <button type="button" key={item.id} aria-current={graphId === item.id ? 'true' : undefined} className={'note-row ' + (graphId === item.id ? 'selected' : '')} onClick={() => setGraphId(item.id)}>
+              <span className="soft-icon"><GitBranch size={16} /></span><span><strong>{item.data.title}</strong><small>{item.data.nodes.length} nodes</small></span>
+            </button>) : <Empty icon={GitBranch} title="No knowledge graphs yet"><button className="btn subtle small" onClick={newGraph}>Create a graph</button></Empty>}</div>
+            : mapPage ? <div className="explorer-items">{maps.length > 0 ? maps.map(item => <button key={item.id} className={'note-row ' + (mapId === item.id ? 'selected' : '')} onClick={() => setMapId(item.id)}><span className="soft-icon"><Network size={16} /></span><span><strong>{item.data.title}</strong><small>{item.data.nodes.length} nodes</small></span></button>) : <Empty icon={Network} title="No mind maps yet"><button className="btn subtle small" onClick={makeMap}>Create a mind map</button></Empty>}</div>
               : <NoteExplorer notes={visibleNotes} folders={folders} tags={tags} current={noteId} open={openNote} noteActions={noteActions} bulk={changeSelected} deleteNotes={confirmDelete} scope={view}
                 browseRequest={browseRequest} drop={drop} setDrop={setDrop} dropTo={dropTo} openFolder={id => switchView(id ? `folder:${id}` : 'all')}
                 newFolder={folderPrompt} renameFolder={editFolder} deleteFolder={deleteFolder}
-                empty={<Empty icon={view === 'trash' ? Trash2 : view === 'favorites' ? Star : FileText} title={view === 'trash' ? 'Trash is empty' : view === 'favorites' ? 'No favorites yet' : 'No notes here yet'}>{view !== 'trash' && view !== 'archived' && view !== 'favorites' && <button className="btn subtle small" onClick={() => newWorkspaceNote()}>Create a note</button>}</Empty>} />}
+                empty={sharedPage ? <Empty icon={Radio} title={sharedError ? 'Shared notes unavailable' : sharedNoteIds === null ? 'Loading shared notes…' : 'No shared notes'}>
+                  {sharedError ? <p>{sharedError}</p> : sharedNoteIds !== null ? <p>Notes appear here when you enable their public link.</p> : null}
+                </Empty> : <Empty icon={view === 'trash' ? Trash2 : view === 'favorites' ? Star : FileText} title={view === 'trash' ? 'Trash is empty' : view === 'favorites' ? 'No favorites yet' : 'No notes here yet'}>{view !== 'trash' && view !== 'archived' && view !== 'favorites' && <button className="btn subtle small" onClick={() => newWorkspaceNote()}>Create a note</button>}</Empty>} />}
             <PaneResizer label="Resize note explorer" controls="workspace-explorer" min={210} max={490} value={layout.explorerWidth} resize={explorerWidth => setLayout(current => ({ ...current, explorerWidth }))} />
           </section>
-          <section className="document-pane" aria-label={mapPage ? 'Mind map editor' : 'Note editor'}>
-            {mapPage ? map ? <>
-              <div className="document-toolbar"><button className="icon-btn mobile-back" aria-label="Back to maps" onClick={() => setMapId('')}><ArrowLeft size={18} /></button><input aria-label="Mind map title" maxLength={300} key={map.id} defaultValue={map.data.title} onBlur={event => quietly('mindmaps', map.id, { ...map.data, title: event.target.value.trim() || 'Untitled mind map' })} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} /><button className="icon-btn danger-text" aria-label="Delete mind map" onClick={() => setPrompt({ title: 'Delete mind map?', text: `Delete “${map.data.title}” permanently?`, destructive: true, action: () => { remove('mindmaps', map.id); setMapId('') } })}><Trash2 size={17} /></button></div>
+          <section className="document-pane" aria-label={graphPage ? 'Knowledge graph editor' : mapPage ? 'Mind map editor' : 'Note editor'}>
+            {graphPage ? graph ? <Suspense fallback={<Empty icon={GitBranch} title="Loading knowledge graph…" />}>
+              <GraphEditor key={graph.id} entry={graph} account={user.id} appearance={appearance} notes={notes.filter(item => item.data.state !== 'trash')} tags={tags}
+                save={(data, base) => save('knowledgegraphs', graph.id, data, base)} createNote={createFromGraph}
+                openNote={id => { switchView('all'); openNote(id) }} duplicate={() => openGraph(copyGraph(graph.data, graph.data.title + ' copy'))}
+                remove={() => setPrompt({ title: 'Delete knowledge graph?', text: `Delete “${graph.data.title}” and its relationships?`, destructive: true, action: () => { remove('knowledgegraphs', graph.id); setGraphId('') } })}
+                back={() => setGraphId('')} />
+            </Suspense> : <Empty icon={GitBranch} title="Open a knowledge graph"><p>Connect concepts, link notes, and trace relationships.</p><button className="btn primary" onClick={newGraph}><Plus size={17} /> New knowledge graph</button></Empty>
+            : mapPage ? map ? <>
+              <div className="document-toolbar"><button className="icon-btn mobile-back" aria-label="Back to maps" onClick={() => setMapId('')}><ArrowLeft size={18} /></button><input aria-label="Mind map title" maxLength={300} key={map.id} defaultValue={map.data.title} onBlur={event => quietly('mindmaps', map.id, { ...map.data, title: event.target.value.trim() || 'Untitled mind map' })} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />{graphsEnabled && <button className="icon-btn" type="button" title="Convert mind map to knowledge graph" aria-label="Convert mind map to knowledge graph" onClick={() => convertMap(map.data)}><GitBranch size={17} /></button>}<button className="icon-btn danger-text" aria-label="Delete mind map"  onClick={() => setPrompt({ title: 'Delete mind map?', text: `Delete “${map.data.title}” permanently?`, destructive: true, action: () => { remove('mindmaps', map.id); setMapId('') } })}><Trash2 size={17} /></button></div>
               <Suspense fallback={<Empty icon={Network} title="Loading mind map…" />}><MapCanvas key={map.id} value={map.data} change={(value: MindMap) => quietly('mindmaps', map.id, value)} notes={notes.filter(item => item.data.state !== 'trash')} openNote={id => { setView('all'); openNote(id) }} makeNote={title => { const id = uid(); quietly('notes', id, newNote(title)); return id }} canvas={appearance.canvas} /></Suspense>
             </> : <Empty icon={Network} title="Open a mind map"><p>Connect ideas and link them to your notes.</p><button className="btn primary" onClick={makeMap}><Plus size={17} /> New mind map</button></Empty>
             : note ? <NoteDocument key={note.id} note={note} mode={mode} modeChange={setMode} folders={folders} tags={tags} notes={notes}
@@ -305,6 +386,7 @@ export function Workspace({ user, update, leave, expired }: { user: User; update
         </div>}
     </div>
     <input className="visually-hidden" tabIndex={-1} type="file" multiple accept=".md,.markdown,.txt,text/markdown,text/plain" ref={localFile} onChange={event => { void importMarkdown(event.target.files).catch(capture); event.target.value = '' }} />
+    {graphsEnabled && <input className="visually-hidden" aria-label="Knowledge graph JSON file" tabIndex={-1} type="file" accept=".json,application/json" ref={graphFile} onChange={event => { void importKnowledge(event.target.files?.[0]).catch(capture); event.target.value = '' }} />}
     {notice && <div className="toast" role="status">{notice}<button className="icon-btn" aria-label="Dismiss message" onClick={() => setNotice('')}><X size={17} /></button></div>}
     {prompt && <Modal title={prompt.title} close={() => setPrompt(null)}><form onSubmit={event => { event.preventDefault(); const value = String(new FormData(event.currentTarget).get('value') ?? '').trim(); if (prompt.label && !value) return; prompt.action(value); setPrompt(null) }}>
       {prompt.text && <p>{prompt.text}</p>}{prompt.label && <label>{prompt.label}<input autoFocus name="value" required defaultValue={prompt.value} maxLength={prompt.label === 'Tag name' ? 80 : 120} /></label>}
@@ -314,6 +396,7 @@ export function Workspace({ user, update, leave, expired }: { user: User; update
       { label: 'New note', run: () => newWorkspaceNote(), icon: <Plus size={17} /> }, { label: 'New mind map', run: makeMap, icon: <Network size={17} /> },
       { label: 'New notebook', run: () => folderPrompt(''), icon: <FolderPlus size={17} /> }, { label: 'Import Markdown', run: () => localFile.current?.click(), icon: <Upload size={17} /> },
       { label: 'Appearance settings', run: () => { setSettings('appearance'); switchView('settings') }, icon: <Settings size={17} /> },
+      ...(graphsEnabled ? [{ label: 'New knowledge graph', run: newGraph, icon: <GitBranch size={17} /> }] : []),
       { label: 'Search diagnostics', run: () => { setSettings('search'); switchView('settings') }, icon: <Search size={17} /> },
       { label: 'Distraction-free writing', run: () => setFocus(!focus), icon: <Maximize2 size={17} /> },
     ]} />}
@@ -322,7 +405,7 @@ export function Workspace({ user, update, leave, expired }: { user: User; update
         : activeConflicts.map(([key, item]) => <ConflictCard key={key} item={item} latestLocal={state.conflictDrafts[key]} resolve={choice => { void client.resolve(key, choice).catch(capture) }} />)}
       <div className="dialog-actions"><button className="btn subtle" onClick={() => void client.localExport().then(result => download('noted-local-changes.json', JSON.stringify(result, null, 2), 'application/json')).catch(capture)}><Download size={16} /> Export local cache</button></div>
     </Modal>}
-    {shareNote && <ShareDialog key={shareNote.id} id={shareNote.id} title={shareNote.data.title} account={user.id} close={() => setShareNote(null)} />}
+    {shareNote && <ShareDialog key={shareNote.id} id={shareNote.id} title={shareNote.data.title} account={user.id} close={() => { setShareNote(null); setSharedRefresh(value => value + 1) }} />}
     {history && <Revisions account={user.id} note={history} close={() => setHistory(null)} restore={entry => { const current = notes.find(item => item.id === entry.id); if (current) quietly('notes', entry.id, { ...current.data, title: entry.data.title, body: entry.data.body }); setHistory(null) }} />}
   </Surface>
 }

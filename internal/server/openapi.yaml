@@ -142,6 +142,61 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MapEdge'
+    KnowledgeNode:
+      type: object
+      required: [id, type, title, description, markdown, instructions, noteIds, tagIds, metadata, group, x, y]
+      properties:
+        id: *id002
+        type:
+          type: string
+          enum: [concept, knowledge, document, definition, reference, instruction, entity, example, custom]
+        title: {type: string, minLength: 1, maxLength: 200}
+        description: {type: string, maxLength: 4000}
+        markdown: {type: string, maxLength: 65536}
+        instructions: {type: string, maxLength: 8000}
+        noteIds: {type: array, maxItems: 32, uniqueItems: true, items: *id002}
+        tagIds: {type: array, maxItems: 32, uniqueItems: true, items: *id002}
+        metadata:
+          type: object
+          maxProperties: 24
+          additionalProperties: {type: string, maxLength: 1000}
+        group: {type: string, maxLength: 80}
+        x: {type: number, minimum: -1000000, maximum: 1000000}
+        y: {type: number, minimum: -1000000, maximum: 1000000}
+    KnowledgeRelationship:
+      type: object
+      required: [id, source, target, type, label, bidirectional]
+      properties:
+        id: *id002
+        source: *id002
+        target: *id002
+        type:
+          type: string
+          enum: [related, depends, contains, explains, references, contradicts, extends, requires, custom]
+        label: {type: string, maxLength: 160}
+        bidirectional: *id004
+    KnowledgeGraph:
+      type: object
+      description: A revisioned private graph snapshot with a 512 KiB JSON budget. Link only notes and tags from the authenticated account.
+      required: [title, description, nodes, relationships, config, viewport]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 240}
+        description: {type: string, maxLength: 4000}
+        nodes: {type: array, maxItems: 300, items: {$ref: '#/components/schemas/KnowledgeNode'}}
+        relationships: {type: array, maxItems: 900, items: {$ref: '#/components/schemas/KnowledgeRelationship'}}
+        config:
+          type: object
+          required: [layout, cluster]
+          properties:
+            layout: {type: string, enum: [horizontal, vertical]}
+            cluster: *id004
+        viewport:
+          type: object
+          required: [x, y, zoom]
+          properties:
+            x: {type: number, minimum: -1000000, maximum: 1000000}
+            y: {type: number, minimum: -1000000, maximum: 1000000}
+            zoom: {type: number, minimum: 0.15, maximum: 4}
     Appearance:
       type: object
       properties:
@@ -229,6 +284,7 @@ components:
         - $ref: '#/components/schemas/Folder'
         - $ref: '#/components/schemas/Tag'
         - $ref: '#/components/schemas/MindMap'
+        - $ref: '#/components/schemas/KnowledgeGraph'
         - $ref: '#/components/schemas/Appearance'
     Record:
       type: object
@@ -240,6 +296,7 @@ components:
             - folders
             - tags
             - mindmaps
+            - knowledgegraphs
             - settings
         id: *id001
         revision: *id003
@@ -263,6 +320,7 @@ components:
             - folders
             - tags
             - mindmaps
+            - knowledgegraphs
             - settings
         recordId: *id001
         base: *id003
@@ -411,7 +469,7 @@ paths:
         '503': { description: Viewer stream capacity reached }
   /auth/config:
     get:
-      summary: Get registration policy
+      summary: Get registration policy and feature availability
       security: []
       responses:
         '200':
@@ -422,8 +480,10 @@ paths:
                 type: object
                 properties:
                   registration: *id004
+                  knowledgeGraphs: *id004
                 required:
                   - registration
+                  - knowledgeGraphs
         '500':
           description: Internal server error
           content:
@@ -2097,6 +2157,146 @@ paths:
                 base: *id003
               required:
                 - base
+  /notes/shared:
+    get:
+      summary: List active publicly shared note IDs owned by the current account
+      security:
+        - SessionCookie: []
+        - DevelopmentCookie: []
+      responses:
+        '200':
+          description: Note IDs with active shares.
+          content:
+            application/json:
+              schema: {type: array, items: *id002}
+        '401': {description: Authentication required}
+  /knowledgegraphs:
+    get:
+      summary: List knowledge graphs
+      security: [{SessionCookie: []}, {DevelopmentCookie: []}]
+      parameters:
+        - *id007
+        - name: after
+          in: query
+          schema: *id002
+      responses:
+        '200':
+          description: Graph records and the next pagination cursor.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  records: {type: array, items: {$ref: '#/components/schemas/Record'}}
+                  next: *id001
+        '401': {description: Authentication required}
+  /knowledgegraphs/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: *id002
+    get:
+      summary: Get a private knowledge graph snapshot
+      security: [{SessionCookie: []}, {DevelopmentCookie: []}]
+      responses:
+        '200':
+          description: Current graph record.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Record'}
+        '401': {description: Authentication required}
+        '404': {description: Graph unavailable}
+    put:
+      summary: Create or revise a knowledge graph
+      security: [{SessionCookie: []}, {DevelopmentCookie: []}]
+      parameters:
+        - name: X-Noted-Request
+          in: header
+          required: true
+          schema: {type: string, const: '1'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [base, data]
+              properties:
+                base: *id003
+                data: {$ref: '#/components/schemas/KnowledgeGraph'}
+      responses:
+        '200': {description: Graph revised}
+        '201': {description: Graph created}
+        '401': {description: Authentication required}
+        '404': {description: A linked source is unavailable}
+        '409': {description: The base revision is stale}
+        '422': {description: The submitted graph is invalid}
+    delete:
+      summary: Permanently delete a knowledge graph while retaining linked notes
+      security: [{SessionCookie: []}, {DevelopmentCookie: []}]
+      parameters:
+        - name: X-Noted-Request
+          in: header
+          required: true
+          schema: {type: string, const: '1'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [base]
+              properties: {base: *id003}
+      responses:
+        '200': {description: Graph deleted}
+        '401': {description: Authentication required}
+        '404': {description: Graph unavailable}
+        '409': {description: The base revision is stale}
+  /knowledgegraphs/{id}/traverse:
+    get:
+      summary: Traverse a private graph from one owned node
+      description: Paths identify the graph revision and traversed relationships. The edge budget counts scanned arcs, including arcs rejected by filters.
+      security: [{SessionCookie: []}, {DevelopmentCookie: []}]
+      parameters:
+        - {name: id, in: path, required: true, schema: *id002}
+        - {name: start, in: query, required: true, schema: *id002}
+        - {name: direction, in: query, schema: {type: string, enum: [outgoing, incoming, both], default: outgoing}}
+        - {name: strategy, in: query, schema: {type: string, enum: [bfs, dfs], default: bfs}}
+        - {name: depth, in: query, schema: {type: integer, minimum: 0, maximum: 8, default: 3}}
+        - {name: maxNodes, in: query, schema: {type: integer, minimum: 1, maximum: 300, default: 100}}
+        - {name: maxEdges, in: query, schema: {type: integer, minimum: 1, maximum: 3000, default: 600}}
+        - name: type
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: {type: string, enum: [related, depends, contains, explains, references, contradicts, extends, requires, custom]}
+      responses:
+        '200':
+          description: Bounded traversal and source relationships.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  graphRevision: *id003
+                  scannedEdges: *id003
+                  limited: *id004
+                  cycle: *id004
+                  nodes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: *id002
+                        depth: *id003
+                        parent: *id002
+                        relationship: *id002
+        '401': {description: Authentication required}
+        '404': {description: Graph or starting node unavailable}
+        '422': {description: Invalid traversal parameters}
   /mindmaps:
     get:
       summary: List mindmaps

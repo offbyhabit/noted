@@ -76,8 +76,12 @@ func note(title, body, folder string, tags ...string) map[string]any {
 }
 func start(t *testing.T, config postgresdb.Config) *httptest.Server {
 	t.Helper()
+	return startWithGraphConfig(t, config, false)
+}
+func startWithGraphConfig(t *testing.T, config postgresdb.Config, disableGraphs bool) *httptest.Server {
+	t.Helper()
 	db := testdb.Open(t, config)
-	handler, err := New(t.Context(), db, nil, Config{PublicURL: "http://localhost:8080", Registration: true}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler, err := New(t.Context(), db, nil, Config{PublicURL: "http://localhost:8080", Registration: true, DisableKnowledgeGraphs: disableGraphs}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		db.Close()
 		t.Fatal(err)
@@ -282,7 +286,7 @@ func TestMigrationSettings(t *testing.T) {
 		if err := db.QueryRow("SELECT version,dirty FROM schema_migrations").Scan(&version, &dirty); err != nil {
 			t.Fatal(err)
 		}
-		if version != 1 || dirty {
+		if version != 2 || dirty {
 			t.Fatalf("migration version=%d dirty=%t", version, dirty)
 		}
 	}

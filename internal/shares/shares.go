@@ -196,3 +196,22 @@ func Export(ctx context.Context, tx *sql.Tx, owner string) ([]map[string]any, er
 	}
 	return results, rows.Err()
 }
+
+// ActiveNoteIDs returns the owner's current links without returning bearer tokens.
+func ActiveNoteIDs(ctx context.Context, db *sql.DB, owner string) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT s.note_id FROM note_shares s JOIN notes n ON n.owner=s.owner AND n.id=s.note_id
+		WHERE s.owner=$1 AND s.token IS NOT NULL AND n.data->>'state'='active' ORDER BY s.note_id`, owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}

@@ -1,5 +1,12 @@
 # Changelog
 
+## M3 · Semantic knowledge graphs
+
+- Added a private graph workspace with typed nodes, directed relationships, linked notes, Markdown content, layouts, and an inspector.
+- Added graph duplication, mind map conversion, JSON import and export, and bounded directional traversal.
+- Added a collapsible Features group with Mind maps, Knowledge graphs, Shared notes, and Search diagnostics.
+- Added an additive PostgreSQL migration with a schema-compatible rollback release.
+
 ## M2 · Native search
 
 - Added Unicode-aware BM25 note search with exact IDs, prefix matching, and folder, tag, and favorite filters.

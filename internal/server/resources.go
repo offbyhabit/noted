@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"noted/internal/knowledge"
 	"noted/internal/middleware"
 	"noted/internal/notes"
 	"noted/internal/postgresdb"
@@ -138,6 +139,9 @@ func (s *Server) searchDiagnostics(w http.ResponseWriter, r *http.Request, i ses
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	result, err := s.searcher.Diagnostics(ctx, i.User.ID)
+	if err == nil && !s.config.DisableKnowledgeGraphs {
+		result.GraphNodes, err = knowledge.CountNodes(ctx, s.store.DB.DB, i.User.ID)
+	}
 	if err != nil {
 		s.searchFailure(w, err)
 		return
