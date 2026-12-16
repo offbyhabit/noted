@@ -129,6 +129,9 @@ func (e *Engine) read(ctx context.Context) (*sql.Tx, error) {
 }
 
 func (e *Engine) Notes(ctx context.Context, owner, query string, filter Filter, limit, offset int) ([]storage.Record, error) {
+	if filter.Allow != nil || filter.MatchAny {
+		return nil, ErrQueryLimit
+	}
 	if len(query) > 400 || limit < 1 || limit > maxSearchLimit || offset < 0 || offset > maxSearchOffset {
 		return nil, ErrQueryLimit
 	}
@@ -179,6 +182,28 @@ func (e *Engine) Notes(ctx context.Context, owner, query string, filter Filter, 
 	}
 	index.diagnostics.CacheHitRate = float64(index.diagnostics.CacheHits) / float64(index.diagnostics.Queries)
 	return result, nil
+}
+
+// Candidates returns account-scoped ranks and revisions. Retrieval validates
+// each selected revision against its final PostgreSQL read snapshot.
+func (e *Engine) Candidates(ctx context.Context, owner, query string, filter Filter, limit int) ([]Hit, error) {
+	if len(query) > 400 || limit < 1 || limit > maxSearchLimit {
+		return nil, ErrQueryLimit
+	}
+	index, err := e.acquire(ctx, owner, true)
+	if err != nil {
+		return nil, err
+	}
+	defer e.release(index)
+	tx, err := e.read(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if err := index.refresh(ctx, tx, owner); err != nil {
+		return nil, err
+	}
+	return index.index.Search(ctx, query, filter, limit, 0)
 }
 
 func (e *Engine) Diagnostics(ctx context.Context, owner string) (Diagnostics, error) {

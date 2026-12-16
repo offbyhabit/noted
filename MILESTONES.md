@@ -131,6 +131,20 @@ Latency percentiles use up to 4,096 observations per operation, with every eight
 - The release [`828bff92ac7dbdf1dc62ff341488b7b80e6929f1`](https://github.com/offbyhabit/noted/commit/828bff92ac7dbdf1dc62ff341488b7b80e6929f1) passed [GitHub Actions](https://github.com/offbyhabit/noted/actions/runs/49862994226), including PostgreSQL and browser tests, Compose validation, container restart and restore, secret scanning, and high and critical image scans.
 - The verified commit triggered [Silicon deployment](https://offbyhabit.net/deployments/f949c00a-0421-45ed-9930-59a9555ccf6b). The exact running container reported Healthy and PostgreSQL reported clean version 4. Authenticated readiness, note sync, search, graph persistence, group isolation, and indexing administrator boundaries passed. Production has zero embedding profiles or jobs. Real-model embedding remains unverified.
 
+## M6 · Hybrid retrieval and GraphRAG
+
+**Locally verified.** Workspace sessions can retrieve exact matches, BM25 results, and scoped semantic chunks through weighted Reciprocal Rank Fusion. Bounded typed graph traversal adds related nodes and linked notes. Context carries source and graph revisions, byte spans, scores, and relationship paths. It has a serialized byte budget and remains separate from future chat instructions. The endpoint returns lexical results when a model is unconfigured or unavailable. No schema change is required, and the M5 image remains compatible with version 4.
+
+- Go tests with PostgreSQL, race detection, vet, govulncheck, TypeScript, six frontend unit tests, npm audit, production build, and all 12 Chromium scenarios passed locally. Browser checks call retrieval from a signed-in graph workspace and confirm request-origin protection, scoped exact matching, and relationship provenance.
+- Integration coverage includes cross-account graph and note IDs, nested folders and tags, cyclic and disconnected graph links, contradictory relationships, stale index exclusion, deleted sources, budget enforcement, untrusted context serialization, provider failures, and lexical fallback.
+- A reproducible evaluation used four technical queries and 13 indexed notes and nodes across four graphs. It ran on an Intel Core i5-9400F with an isolated PostgreSQL database reached over an SSH tunnel and a deterministic loopback embedding fixture. `TestRetrievalEvaluation` reports the following measurements. Coverage counts relevant sources with actual attributable Markdown in the result. The semantic fixture tests ranking mechanics and leaves real-model relevance unmeasured.
+
+| Mode | Precision at 4 | Recall at 4 | MRR | Coverage | Mean latency | Mean context |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Lexical | 0.625 | 0.833 | 1.000 | 0.833 | 16.70 ms | 1,119 B |
+| Semantic | 0.750 | 1.000 | 1.000 | 1.000 | 19.41 ms | 1,290 B |
+| Hybrid with traversal | 0.750 | 1.000 | 1.000 | 1.000 | 21.84 ms | 2,308 B |
+
 ## Later milestones
 
-M6–M9 are queued in [ROADMAP.md](ROADMAP.md).
+M7–M9 are queued in [ROADMAP.md](ROADMAP.md).

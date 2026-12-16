@@ -24,6 +24,7 @@ import (
 	"noted/internal/mindmaps"
 	"noted/internal/notes"
 	"noted/internal/postgresdb"
+	"noted/internal/retrieval"
 	"noted/internal/search"
 	"noted/internal/sessions"
 	"noted/internal/settings"
@@ -49,6 +50,7 @@ type Server struct {
 	searcher  *search.Engine
 	localAI   *localai.Service
 	indexer   *indexing.Service
+	retriever *retrieval.Service
 	shares    shares.Store
 	presence  shares.Presence
 	config    Config
@@ -92,6 +94,7 @@ func New(ctx context.Context, db *postgresdb.Database, assets fs.FS, cfg Config,
 		go s.indexer.Run(ctx)
 	}
 	s.searcher = search.New(db.DB, cfg.Search)
+	s.retriever = retrieval.New(db.DB, s.searcher, s.indexer, !cfg.DisableKnowledgeGraphs)
 	go s.searcher.Run(ctx)
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler { return middleware.Headers(s.secure, next) })
@@ -154,6 +157,7 @@ func New(ctx context.Context, db *postgresdb.Database, assets fs.FS, cfg Config,
 		r.Post("/local-ai/providers/{id}/embeddings", s.localAIAdmin(s.embedLocal))
 		r.Get("/search", s.protected(s.search))
 		r.Get("/search/diagnostics", s.protected(s.searchDiagnostics))
+		r.Post("/retrieval", s.protected(s.retrieveKnowledge))
 		r.Get("/notes/shared", s.protected(s.sharedNotes))
 		if !cfg.DisableKnowledgeGraphs {
 			r.Get("/knowledgegraphs/{id}/traverse", s.protected(s.traverseGraph))

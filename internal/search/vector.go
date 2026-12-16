@@ -151,6 +151,11 @@ func (h *nearestHeap) Pop() any {
 
 // Nearest evaluates exact cosine similarity in O(n × d), plus top-k heap maintenance.
 func (v *ExactVectors) Nearest(ctx context.Context, query []float32, k int) ([]VectorHit, error) {
+	return v.NearestFiltered(ctx, query, k, nil)
+}
+
+// NearestFiltered applies the source scope before selecting the best k vectors.
+func (v *ExactVectors) NearestFiltered(ctx context.Context, query []float32, k int, allow func(string) bool) ([]VectorHit, error) {
 	if k < 1 || k > 1000 {
 		return nil, ErrQueryLimit
 	}
@@ -170,6 +175,9 @@ func (v *ExactVectors) Nearest(ctx context.Context, query []float32, k int) ([]V
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
+		}
+		if allow != nil && !allow(id) {
+			continue
 		}
 		var similarity float32
 		start := index * v.dimensions

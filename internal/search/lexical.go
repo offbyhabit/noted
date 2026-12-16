@@ -33,12 +33,16 @@ type Filter struct {
 	Folder   string
 	Tag      string
 	Favorite *bool
+	// Allow and MatchAny are reserved for uncached retrieval queries.
+	Allow    func(id, folder string) bool
+	MatchAny bool
 }
 
 type Hit struct {
 	ID       string
 	Revision int64
 	Score    float64
+	Exact    bool
 }
 
 type frequencies struct {
@@ -214,8 +218,11 @@ func (l *Lexical) lockDictionary() {
 	}
 }
 
-func (doc indexedDocument) matches(f Filter) bool {
+func (doc indexedDocument) matches(id string, f Filter) bool {
 	if f.Folder != "" && f.Folder != doc.folder || f.Favorite != nil && *f.Favorite != doc.favorite {
+		return false
+	}
+	if f.Allow != nil && !f.Allow(id, doc.folder) {
 		return false
 	}
 	if f.Tag != "" {
@@ -229,7 +236,8 @@ func (doc indexedDocument) matches(f Filter) bool {
 	return true
 }
 
-// Search finds the requested page using weighted BM25. All query terms must match.
+// Search finds the requested page using weighted BM25, requiring every query
+// term by default.
 func (l *Lexical) Search(ctx context.Context, query string, filter Filter, limit, offset int) ([]Hit, error) {
 	if limit < 1 || limit > maxSearchLimit || offset < 0 || offset > maxSearchOffset {
 		return nil, ErrQueryLimit
@@ -250,7 +258,7 @@ func (l *Lexical) rank(ctx context.Context, query string, filter Filter, limit, 
 	avg := math.Max(1, l.totalLength/float64(len(l.documents)))
 	scores := make(map[string]float64)
 	for index, token := range tokens {
-		if index > 0 && len(scores) == 0 {
+		if index > 0 && len(scores) == 0 && !filter.MatchAny {
 			break
 		}
 		weights, err := l.termWeights(ctx, token)
@@ -260,6 +268,9 @@ func (l *Lexical) rank(ctx context.Context, query string, filter Filter, limit, 
 		// DF is counted against the account corpus before filtering at ranking time.
 		df := weights.count()
 		if df == 0 {
+			if filter.MatchAny {
+				continue
+			}
 			clear(scores)
 			break
 		}
@@ -270,14 +281,14 @@ func (l *Lexical) rank(ctx context.Context, query string, filter Filter, limit, 
 			return idf * frequency * (k1 + 1) / (frequency + k1*(1-b+b*length/avg))
 		}
 		var processed int
-		if index == 0 {
+		if index == 0 || filter.MatchAny {
 			for id, frequency := range weights.values() {
 				processed++
 				if processed%256 == 0 && ctx.Err() != nil {
 					return nil, ctx.Err()
 				}
-				if l.documents[id].matches(filter) {
-					scores[id] = score(id, frequency)
+				if l.documents[id].matches(id, filter) {
+					scores[id] += score(id, frequency)
 				}
 			}
 			continue
@@ -295,18 +306,19 @@ func (l *Lexical) rank(ctx context.Context, query string, filter Filter, limit, 
 		}
 	}
 	for id, score := range scores {
-		hits = append(hits, Hit{ID: id, Revision: l.documents[id].revision, Score: score})
+		_, alias := exact[id]
+		hits = append(hits, Hit{ID: id, Revision: l.documents[id].revision, Score: score, Exact: alias || id == query})
 	}
 	for id := range exact {
-		if _, seen := scores[id]; !seen && l.documents[id].matches(filter) {
-			hits = append(hits, Hit{ID: id, Revision: l.documents[id].revision})
+		if _, seen := scores[id]; !seen && l.documents[id].matches(id, filter) {
+			hits = append(hits, Hit{ID: id, Revision: l.documents[id].revision, Exact: true})
 		}
 	}
-	if doc, ok := l.documents[query]; ok && doc.matches(filter) {
+	if doc, ok := l.documents[query]; ok && doc.matches(query, filter) {
 		_, ranked := scores[query]
 		_, aliased := exact[query]
 		if !ranked && !aliased {
-			hits = append(hits, Hit{ID: query, Revision: doc.revision})
+			hits = append(hits, Hit{ID: query, Revision: doc.revision, Exact: true})
 		}
 	}
 	sort.Slice(hits, func(i, j int) bool {
@@ -329,6 +341,12 @@ func (l *Lexical) rank(ctx context.Context, query string, filter Filter, limit, 
 	}
 	return hits[offset:min(len(hits), offset+limit)], nil
 }
+
+// QueryTerms returns the normalized technical terms used by the lexical index.
+func QueryTerms(query string) []string { return queryTerms(query) }
+
+// ExactIdentifier compares normalized IDs and exact titles across entity kinds.
+func ExactIdentifier(left, right string) bool { return identifier(left) == identifier(right) }
 
 type termWeights struct {
 	posting    map[string]frequencies

@@ -1539,6 +1539,147 @@ paths:
         '429': {description: Provider concurrency limit reached}
         '502': {description: Provider response or authentication failed}
         '504': {description: Provider timed out}
+  /retrieval:
+    post:
+      summary: Retrieve ranked knowledge and graph provenance with a workspace session
+      description: >-
+        Builds context without calling a chat model. Hybrid mode uses the account's
+        active local embedding profile when available and otherwise uses lexical
+        retrieval. Explicit source IDs must belong to the signed-in account.
+        Context content is untrusted Markdown. The token estimate is the byte length
+        of the serialized context data, with no model-specific tokenizer.
+      security:
+        - SessionCookie: []
+        - DevelopmentCookie: []
+      parameters:
+        - name: X-Noted-Request
+          in: header
+          required: true
+          schema: {type: string, const: '1'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              additionalProperties: false
+              properties:
+                query: {type: string, minLength: 1, maxLength: 400, description: Maximum 400 UTF-8 bytes.}
+                scope:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    graphIds: {type: array, maxItems: 8, uniqueItems: true, items: *id002}
+                    noteIds: {type: array, maxItems: 64, uniqueItems: true, items: *id002}
+                    folderIds: {type: array, maxItems: 16, uniqueItems: true, items: *id002}
+                    tagId: *id002
+                config:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    mode: {type: string, enum: [hybrid, lexical, semantic], default: hybrid}
+                    maxLexical: {type: integer, minimum: 1, maximum: 96, default: 32}
+                    maxSemantic: {type: integer, minimum: 1, maximum: 96, default: 48}
+                    topK: {type: integer, minimum: 1, maximum: 24, default: 8}
+                    lexicalWeight: {type: number, minimum: 0.05, maximum: 4, default: 1}
+                    semanticWeight: {type: number, minimum: 0.05, maximum: 4, default: 1}
+                    graphDepth: {type: integer, minimum: 0, maximum: 4, default: 2}
+                    relationshipTypes:
+                      type: array
+                      maxItems: 9
+                      items: {type: string, enum: [related, depends, contains, explains, references, contradicts, extends, requires, custom]}
+                    maxVisitedNodes: {type: integer, minimum: 1, maximum: 180, default: 48}
+                    maxTraversedEdges: {type: integer, minimum: 1, maximum: 1200, default: 200}
+                    minSimilarity: {type: number, minimum: -1, maximum: 1, default: 0.2}
+                    minScore: {type: number, minimum: 0, maximum: 1, default: 0}
+                    contextTokens: {type: integer, minimum: 64, maximum: 8192, default: 2400}
+      responses:
+        '200':
+          description: Ranked sources with revision and path provenance, plus retrieval measurements.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sources, diagnostics]
+                properties:
+                  sources:
+                    type: array
+                    items:
+                      type: object
+                      required: [kind, id, revision, title, markdown, byteStart, byteEnd, score]
+                      properties:
+                        kind: {type: string, enum: [note, node, graph]}
+                        id: *id002
+                        graphId: *id002
+                        revision: {type: integer, minimum: 1}
+                        title: *id001
+                        markdown: *id001
+                        chunkId: *id002
+                        headings: {type: array, items: *id001}
+                        byteStart: *id003
+                        byteEnd: *id003
+                        truncated: *id004
+                        score: {type: number, minimum: 0}
+                        exact: *id004
+                        lexicalRank: {type: integer, minimum: 1}
+                        semanticRank: {type: integer, minimum: 1}
+                        similarity: {type: number, minimum: -1, maximum: 1}
+                        path:
+                          type: object
+                          required: [seed, graphId, graphRevision, steps]
+                          properties:
+                            seed:
+                              type: object
+                              required: [kind, id]
+                              properties:
+                                kind: {type: string, enum: [note, node]}
+                                id: *id002
+                                graphId: *id002
+                            graphId: *id002
+                            graphRevision: {type: integer, minimum: 1}
+                            linkedNodeId: *id002
+                            steps:
+                              type: array
+                              items:
+                                type: object
+                                required: [id, from, to, type]
+                                properties:
+                                  id: *id002
+                                  from: *id002
+                                  to: *id002
+                                  type: *id001
+                                  label: *id001
+                  diagnostics:
+                    type: object
+                    properties:
+                      mode: {type: string, enum: [hybrid, lexical, semantic]}
+                      semanticStatus: {type: string, enum: [ready, disabled, unconfigured, refreshing, unavailable, memory_limit, busy]}
+                      graphIds: {type: array, items: *id002}
+                      graphScopeLimited: *id004
+                      lexicalCandidates: *id003
+                      semanticChunks: *id003
+                      graphSeeds: *id003
+                      visitedNodes: *id003
+                      scannedEdges: *id003
+                      traversalLimited: *id004
+                      cycle: *id004
+                      staleCandidates: *id003
+                      estimatedContextTokens: *id003
+                      contextTokenBudget: *id003
+                      contextBytes: *id003
+                      contextLimited: *id004
+                      durationMs: {type: number, minimum: 0}
+                      semanticMs: {type: number, minimum: 0}
+        '400': {description: Invalid JSON}
+        '401': {description: Authentication required}
+        '403': {description: Request origin could not be verified}
+        '404': {description: An explicitly selected source is unavailable}
+        '413': {description: Request exceeds 12 KiB}
+        '415': {description: Expected JSON request}
+        '422': {description: Invalid query, scope, or limits}
+        '503': {description: Retrieval or search capacity reached}
+        '504': {description: Retrieval deadline exceeded}
   /search:
     get:
       summary: Search active notes by identifier, title, Markdown, and tag name

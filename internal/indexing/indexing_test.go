@@ -131,6 +131,12 @@ func TestDurableIndexingAcrossSourceChangesModelChangesAndRestart(t *testing.T) 
 	if err != nil || len(hits) != 2 {
 		t.Fatalf("restored vectors: %v (%v)", hits, err)
 	}
+	matched, err := restarted.Semantic(ctx, owner, "recovery", 1, func(source SemanticSource) bool {
+		return source.Graph == graphID && source.Kind == "node"
+	})
+	if err != nil || len(matched) != 1 || matched[0].ID != nodeID || matched[0].Revision != 1 || matched[0].Similarity < .99 {
+		t.Fatalf("scoped semantic search: %+v (%v)", matched, err)
+	}
 	if _, err := restarted.Nearest(ctx, other, []float32{1, 0, 0}, 4); !errors.Is(err, ErrNoProfile) {
 		t.Fatalf("cross-account retrieval: %v", err)
 	}
@@ -141,6 +147,9 @@ func TestDurableIndexingAcrossSourceChangesModelChangesAndRestart(t *testing.T) 
 	progress, err = worker.Progress(ctx, owner)
 	if err != nil || progress.Vectors != 0 || progress.Jobs["queued"] != 2 {
 		t.Fatalf("old note and linked node vectors still active: %+v (%v)", progress, err)
+	}
+	if _, err := restarted.Semantic(ctx, owner, "recovery", 4, func(source SemanticSource) bool { return true }); !errors.Is(err, ErrNoEmbeddings) {
+		t.Fatalf("stale vectors were considered for retrieval: %v", err)
 	}
 	drain()
 	if requests.Load() != before {

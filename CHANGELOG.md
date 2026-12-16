@@ -1,5 +1,10 @@
 # Changelog
 
+## M6 · Hybrid knowledge retrieval
+
+- Added session-scoped retrieval combining exact matches, BM25, local vectors, typed graph expansion, and attributed Markdown context.
+- Added explicit lexical fallback, source revision validation, and context budgets with measured retrieval diagnostics.
+
 ## M5 · Durable knowledge indexing
 
 - Added PostgreSQL-backed embedding jobs with transactional source updates, leases, retries, and restart recovery.
