@@ -1,5 +1,11 @@
 # Changelog
 
+## M4 · Local inference providers
+
+- Added opt-in Ollama, LM Studio, and OpenAI-compatible provider settings for authorized administrators.
+- Added model discovery, connection testing, bounded synchronous and streaming chat, and batched embeddings.
+- Added destination pinning and encrypted provider credentials, with the ordinary workspace independent of inference availability.
+
 ## M3 · Semantic knowledge graphs
 
 - Added a private graph workspace with typed nodes, directed relationships, linked notes, Markdown content, layouts, and an inspector.

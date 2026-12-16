@@ -286,7 +286,7 @@ func TestMigrationSettings(t *testing.T) {
 		if err := db.QueryRow("SELECT version,dirty FROM schema_migrations").Scan(&version, &dirty); err != nil {
 			t.Fatal(err)
 		}
-		if version != 2 || dirty {
+		if version != postgresdb.SchemaVersion || dirty {
 			t.Fatalf("migration version=%d dirty=%t", version, dirty)
 		}
 	}

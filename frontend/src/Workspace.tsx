@@ -7,6 +7,7 @@ import { NoteDocument } from './NoteDocument'
 import { NoteExplorer } from './NoteExplorer'
 import { ShareDialog } from './ShareDialog'
 import { SearchDiagnostics } from './SearchDiagnostics'
+import type { LocalAIConfig } from './ProviderSettings'
 import { copyGraph, emptyGraph, fromMindMap, importGraph, type KnowledgeGraph } from './knowledge'
 import { defaultPaneLayout, useDevicePreference, validPaneLayout } from './device-preferences'
 import { NavigationItem, PaneResizer, SyncIndicator } from './workspace-ui'
@@ -15,6 +16,7 @@ import { live, SyncClient, type Conflict } from './sync'
 import { ContextMenu, Empty, Logo, Modal, nameInitial } from './ui'
 
 const MapCanvas = lazy(() => import('./MindMap').then(module => ({ default: module.MapCanvas })))
+const LocalProviders = lazy(() => import('./ProviderSettings').then(module => ({ default: module.ProviderSettings })))
 const GraphEditor = lazy(() => import('./KnowledgeGraphEditor').then(module => ({ default: module.KnowledgeGraphEditor })))
 type View = 'graphs' | 'shared' | 'all' | 'favorites' | 'recent' | 'archived' | 'trash' | 'maps' | 'settings' | `folder:${string}` | `tag:${string}`
 type Prompt = { title: string; label?: string; value?: string; text?: string; confirmLabel?: string; action: (value: string) => void; destructive?: boolean }
@@ -61,7 +63,14 @@ export function Workspace({ user, update, leave, expired, graphsEnabled }: { use
   const [shareNote, setShareNote] = useState<Live<'notes'> | null>(null)
   const [browseRequest, setBrowseRequest] = useState(0)
   const [notice, setNotice] = useState('')
-  const [settings, setSettings] = useState<'appearance' | 'account' | 'search'>('appearance')
+  const [settings, setSettings] = useState<'appearance' | 'account' | 'search' | 'providers'>('appearance')
+  const [localAI, setLocalAI] = useState<LocalAIConfig | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    void api<LocalAIConfig>('/local-ai/config', { account: user.id, signal: controller.signal })
+      .then(config => { if (!controller.signal.aborted) setLocalAI(config) }).catch(() => {})
+    return () => controller.abort()
+  }, [user.id])
   const [closedFolders, setClosedFolders] = useState<string[]>([])
   const [drop, setDrop] = useState('')
   const note = notes.find(item => item.id === noteId)
@@ -328,8 +337,10 @@ export function Workspace({ user, update, leave, expired, graphsEnabled }: { use
     <div className="workspace-main" id="workspace-main" tabIndex={-1}>
       <header className="workspace-top"><button className="icon-btn open-sidebar" aria-label="Open navigation" onClick={() => { if (innerWidth <= 780) setMobileNav(true); else toggleNavigation() }}><PanelLeft size={19} /></button><button type="button" className="icon-btn open-explorer" title="Show note explorer" aria-label="Show note explorer" onClick={toggleExplorer}><PanelLeftOpen size={17} /></button><div className="mobile-brand"><Logo /></div><span className="workspace-location">{settingsPage ? 'Settings' : viewTitle}</span>
         <button className="icon-btn mobile-search" aria-label="Search and commands" onClick={() => setPalette(true)}><Search size={19} /></button><button className="icon-btn mobile-sync" title={state.status} aria-label={state.status} onClick={() => setConflicts(true)}><StatusIcon size={18} /></button></header>
-      {!state.ready ? <Empty icon={Cloud} title="Opening your workspace…" /> : settingsPage ? <div className="settings-page"><h1>Settings</h1><div className="settings-tabs" role="group" aria-label="Settings section"><button aria-pressed={settings === 'appearance'} onClick={() => setSettings('appearance')}>Appearance</button><button aria-pressed={settings === 'account'} onClick={() => setSettings('account')}>Account</button><button aria-pressed={settings === 'search'} onClick={() => setSettings('search')}>Search</button></div>
-        {settings === 'appearance' ? <AppearanceSettings value={appearance} local={localAppearance} saveLocal={saveLocalAppearance} save={(value: Appearance) => quietly('settings', 'appearance', value)} /> : settings === 'search' ? <SearchDiagnostics key={user.id} account={user.id} /> : <Account user={user} update={update} leave={leave} pending={state.pending} localExport={() => client.localExport()} clearLocal={() => client.clearLocal()} />}</div>
+      {!state.ready ? <Empty icon={Cloud} title="Opening your workspace…" /> : settingsPage ? <div className="settings-page"><h1>Settings</h1><div className="settings-tabs" role="group" aria-label="Settings section"><button aria-pressed={settings === 'appearance'} onClick={() => setSettings('appearance')}>Appearance</button><button aria-pressed={settings === 'account'} onClick={() => setSettings('account')}>Account</button><button aria-pressed={settings === 'search'} onClick={() => setSettings('search')}>Search</button>{localAI?.manage && <button aria-pressed={settings === 'providers'} onClick={() => setSettings('providers')}>Local AI</button>}</div>
+        {settings === 'appearance' ? <AppearanceSettings value={appearance} local={localAppearance} saveLocal={saveLocalAppearance} save={(value: Appearance) => quietly('settings', 'appearance', value)} /> : settings === 'search' ? <SearchDiagnostics key={user.id} account={user.id} />
+        : settings === 'providers' && localAI?.manage ? <Suspense fallback={<Empty icon={Cloud} title="Loading local providers…" />}><LocalProviders key={user.id} account={user.id} config={localAI} /></Suspense>
+        : <Account user={user} update={update} leave={leave} pending={state.pending} localExport={() => client.localExport()} clearLocal={() => client.clearLocal()} />}</div>
         : <div className="workspace-content">
           <section className="notes-pane" id="workspace-explorer" aria-label={viewTitle}>
             <header className={graphPage ? "notes-pane-header graph-library-header" : "notes-pane-header"}><div><h1>{viewTitle}</h1><p>{graphPage ? graphs.length + (graphs.length === 1 ? ' graph' : ' graphs') : mapPage ? maps.length + (maps.length === 1 ? ' map' : ' maps') : visibleNotes.length + (visibleNotes.length === 1 ? ' note' : ' notes')}</p></div>

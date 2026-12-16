@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"noted/internal/localai"
 	"noted/internal/postgresdb"
 	"noted/internal/search"
 	"noted/internal/server"
@@ -88,8 +89,13 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return errors.New("ENABLE_KNOWLEDGE_GRAPHS must be a boolean")
 	}
+	enableLocalAI, err := strconv.ParseBool(env("LOCAL_AI_ENABLED", "false"))
+	if err != nil {
+		return errors.New("LOCAL_AI_ENABLED must be a boolean")
+	}
 	port := env("PORT", "8080")
 	config := server.Config{PublicURL: env("PUBLIC_URL", "http://localhost:"+port), Registration: registration, TrustedProxies: os.Getenv("TRUSTED_PROXIES"),
+		LocalAI:                localai.Config{Enabled: enableLocalAI, Admins: os.Getenv("LOCAL_AI_ADMIN_EMAILS"), Endpoints: os.Getenv("LOCAL_AI_PROVIDER_ENDPOINTS"), Key: os.Getenv("LOCAL_AI_CREDENTIAL_KEY")},
 		DisableKnowledgeGraphs: !enableGraphs, Search: search.Config{MemoryBytes: int64(memoryMiB) << 20, ResidentAccounts: residentAccounts}}
 	handler, err := server.New(ctx, db, webui.Assets(), config, log)
 	if err != nil {

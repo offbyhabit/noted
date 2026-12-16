@@ -20,6 +20,10 @@ Search and its diagnostics use the account derived from the authenticated sessio
 
 Knowledge graph records and traversal use the authenticated owner and graph ID. Composite foreign keys scope relationships, note links, and tag associations to that owner. Cross-account source IDs are rejected. The graph API bounds payloads, graph size, and traversal work. Public note responses omit private graphs, covered sources, metadata, and instructions. Markdown in graph nodes uses the same sanitizer as notes.
 
+Local AI is opt-in and limited to the configured administrator emails. The server restricts provider destinations to exact origins authorized by the operator, checks named destinations against explicit address pins on each dial, blocks sensitive metadata and link-local destinations, and rejects redirects. Credentials are encrypted with AES-256-GCM under an independently managed key and bound to the account, provider ID, and origin. Settings responses omit credential bytes. The native Ollama adapter rejects advertised cloud-backed aliases. Operators control what approved inference servers do with requests and should run them in local-only mode.
+
+Inference accepts bounded text messages and returns text or vectors. Provider failures are returned as fixed application errors. Prompts, output, and upstream errors are excluded from application logs. Per-provider and process-wide concurrency budgets, request cancellation, and bounded reads protect the application and the inference service. Local inference providers operate independently from the database and note-sharing surfaces.
+
 ## Release security
 
 Candidate workflows have read-only repository permissions and use disposable test data. The release gates cover Go and npm dependencies, repository history, and high and critical findings in the runtime image. Keep credentials out of Git and runner logs. The public GitHub workflow has access only to build-time inputs. Silicon's GitHub integration holds its own deployment credentials.

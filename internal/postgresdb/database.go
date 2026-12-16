@@ -23,7 +23,7 @@ import (
 var migrations embed.FS
 
 // SchemaVersion is the latest PostgreSQL migration bundled with this build.
-const SchemaVersion = 2
+const SchemaVersion = 3
 
 // Version 3 adds encrypted local-provider settings outside the workspace
 // feed. This release can continue serving the existing data after rollback.

@@ -1,8 +1,7 @@
 import { expect, test, type Browser, type Page, type TestInfo } from '@playwright/test'
 
 const password = 'a safe Playwright test passphrase'
-async function register(page: Page, prefix: string) {
-  const email = prefix + Date.now() + '@noted.test'
+async function register(page: Page, prefix: string, email = prefix + Date.now() + '@noted.test') {
   await page.goto('/register')
   await page.getByLabel('Display name').fill('Jamie Tester')
   await page.getByLabel('Email address').fill(email)
@@ -182,7 +181,7 @@ test('guest synchronization preview displays what has reached the other device',
 
 test('appearance overrides and native search diagnostics', async ({ page }, testInfo) => {
   await page.emulateMedia({ colorScheme: 'light' })
-  await register(page, 'appearance')
+  await register(page, 'appearance', process.env.NOTED_E2E_ADMIN_EMAIL)
   await page.locator('.sidebar-footer').getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('button', { name: 'Graphite', exact: true }).click()
   await expect(page.locator('.workspace')).toHaveAttribute('data-scheme', 'dark')
@@ -223,6 +222,35 @@ test('appearance overrides and native search diagnostics', async ({ page }, test
     await expect(diagnostics.getByText('Pending index changes').locator('..').locator('dd')).toHaveText('0')
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
     await page.screenshot({ path: testInfo.outputPath('search-diagnostics-mobile-light.png') })
+  })
+
+  await test.step('Configure, test, and remove an approved local provider', async () => {
+    await page.getByRole('group', { name: 'Settings section' }).getByRole('button', { name: 'Local AI' }).click()
+    const providerSettings = page.getByRole('region', { name: 'Local inference providers' })
+    await expect(providerSettings.getByText('No inference providers configured')).toBeVisible()
+    await providerSettings.getByRole('button', { name: 'Add provider' }).click()
+    await providerSettings.getByLabel('Provider name').fill('Workspace model server')
+    await providerSettings.getByLabel('Provider protocol').selectOption('openai-compatible')
+    await providerSettings.getByLabel('Chat model').fill('fixture-chat')
+    await providerSettings.getByLabel('Embedding model').fill('fixture-embedding')
+    await providerSettings.getByLabel('API credential').fill('ephemeral-browser-fixture')
+    await providerSettings.getByRole('button', { name: 'Save provider' }).click()
+    await expect(providerSettings.getByLabel('API credential')).toHaveValue('')
+    await expect(providerSettings.getByLabel('API credential')).toHaveAttribute('placeholder', 'Credential stored')
+    await providerSettings.getByRole('button', { name: 'Test saved connection' }).click()
+    const results = providerSettings.getByRole('region', { name: 'Connection results' })
+    await expect(results.getByText('Chat model listed')).toBeVisible()
+    await expect(results.getByText('Embedding model listed')).toBeVisible()
+    await providerSettings.getByRole('heading', { name: 'Local inference providers' }).scrollIntoViewIfNeeded()
+    await page.screenshot({ path: testInfo.outputPath('local-providers-mobile-light.png'), animations: 'disabled' })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await expect(page.locator('.workspace')).toHaveAttribute('data-scheme', 'dark')
+    await page.locator('.settings-page').evaluate(element => { element.scrollTop = 0 })
+    await page.screenshot({ path: testInfo.outputPath('local-providers-desktop-dark.png'), animations: 'disabled' })
+    await providerSettings.getByRole('button', { name: 'Remove provider', exact: true }).click()
+    await page.getByRole('dialog', { name: 'Remove local provider?' }).getByRole('button', { name: 'Remove provider', exact: true }).click()
+    await expect(providerSettings.getByText('No inference providers configured')).toBeVisible()
   })
 })
 

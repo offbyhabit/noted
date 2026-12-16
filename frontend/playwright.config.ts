@@ -1,4 +1,6 @@
 import { defineConfig, devices } from '@playwright/test'
+
+process.env.NOTED_E2E_ADMIN_EMAIL ??= 'local-ai-' + Date.now() + '@noted.test'
 export default defineConfig({
   testDir: './e2e',
   timeout: 40_000,

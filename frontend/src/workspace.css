@@ -584,3 +584,29 @@ button.sync-indicator:hover { background: var(--soft); }
 }
 
 .graph-library-header h1 { font-size: 17px; }
+
+.provider-settings { max-width: 740px; }
+.provider-settings > header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--s3); padding-bottom: var(--s3); }
+.provider-settings h2, .provider-settings h3 { margin: 0 0 var(--s2); font-size: 17px; font-weight: 650; }
+.provider-settings h3 { font-size: 15px; }
+.provider-list, .provider-probe ul { list-style: none; padding: 0; margin: 0; }
+.provider-list li { border-top: 1px solid var(--border); }
+.provider-list button { display: flex; gap: 10px; align-items: center; padding: 10px 7px; width: 100%; text-align: left; border-radius: var(--radius-control); }
+.provider-list button:hover, .provider-list button[aria-pressed=true] { background: var(--soft); }
+.provider-list span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.provider-list small, .provider-probe small { color: var(--muted); font-size: 12px; }
+.provider-form { display: grid; gap: var(--s3); padding-top: var(--s4); margin-top: var(--s3); border-top: 1px solid var(--border); }
+.provider-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s3); }
+.provider-fields label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; }
+.provider-fields .provider-wide { grid-column: 1 / -1; }
+.provider-fields .provider-checkbox { display: flex; align-items: center; gap: 7px; }
+.provider-limits { padding: 9px 0; border-block: 1px solid var(--border); }
+.provider-limits summary { color: var(--muted); cursor: pointer; font-weight: 600; }
+.provider-limits[open] .provider-fields { margin-top: var(--s3); }
+.provider-form footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.provider-probe { background: var(--soft); border-radius: var(--radius-control); padding: 12px; }
+.provider-probe li { display: flex; justify-content: space-between; gap: 8px; padding-block: 4px; overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  .provider-fields { grid-template-columns: minmax(0, 1fr); }
+  .settings-tabs { gap: var(--s3); flex-wrap: wrap; }
+}

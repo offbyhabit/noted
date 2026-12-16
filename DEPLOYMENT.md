@@ -30,6 +30,10 @@ The runtime image contains the static noted binary and trust roots. Use `docker 
 | `MIGRATION_DATABASE_URL` | Optional PostgreSQL URL for the role that owns the schema |
 | `DB_MAX_OPEN` | Maximum pooled connections, defaults to 12 |
 | `DB_MAX_IDLE` | Maximum idle connections, defaults to the smaller of four and `DB_MAX_OPEN` |
+| `LOCAL_AI_ENABLED` | Enable optional provider integration, defaults to false |
+| `LOCAL_AI_ADMIN_EMAILS` | Comma-separated noted account emails allowed to manage their local providers |
+| `LOCAL_AI_PROVIDER_ENDPOINTS` | Comma-separated approved origins. Pin named hosts to addresses with `origin=address\|address` |
+| `LOCAL_AI_CREDENTIAL_KEY` | Base64-encoded 32-byte encryption key kept in the deployment secret store |
 | `ENABLE_KNOWLEDGE_GRAPHS` | Enable the private graph workspace and synchronization, defaults to true |
 | `SEARCH_INDEX_MIB` | Estimated lexical index budget across resident accounts in MiB, defaults to 128 |
 | `SEARCH_RESIDENT_ACCOUNTS` | Maximum resident account indexes, defaults to four, which gives each workspace a 32 MiB estimated index budget |
@@ -147,6 +151,23 @@ sqlite3 "$snapshot" 'PRAGMA journal_mode=DELETE; PRAGMA integrity_check; PRAGMA 
 ```
 
 Convert only the detached snapshot to DELETE journal mode so the read-only migration container can open it without WAL side files. Confirm that the integrity result is `ok` and the foreign-key check returns no rows. The importer rejects data PostgreSQL cannot represent, such as literal NUL characters within JSON strings. Keep the SQLite snapshot available for recovery.
+
+## Connect a local inference server
+
+Run Ollama, LM Studio, or an OpenAI-compatible inference server independently. Keep it on a private container network or a reachable LAN address. In a container, loopback refers to the noted container itself. Use the provider's approved private address or Docker DNS name and a pinned address. For example, an independently managed Ollama service on a private network could be approved as `http://ollama:11434=172.20.0.12`. Update the pin if its address changes. Publicly addressed destinations require HTTPS with a trusted certificate.
+
+Set the four `LOCAL_AI_*` variables in Silicon or Compose. Generate a dedicated key and transfer it through the deployment secret store. Keep its backup separate from database dumps.
+
+```sh
+umask 077
+openssl rand -base64 32 > /private/backup/noted-local-ai-key
+```
+
+The admin opens **Settings → Local AI**, selects an approved origin, saves the provider, and tests the connection to discover models. Enter model IDs advertised by that server. For Ollama, configure `OLLAMA_NO_CLOUD=1` and load local models. Use only an inference endpoint you control or explicitly trust to process private content. A proxy on an approved destination must follow the same data handling expectations. [Ollama local-only configuration](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features).
+
+The adapters use Ollama's native APIs and LM Studio's local model discovery and OpenAI-compatible chat and embedding APIs. Generic compatibility providers advertise model IDs, and their model capabilities remain unknown until the selected operation is exercised. [Ollama chat](https://docs.ollama.com/api/chat), [Ollama embeddings](https://docs.ollama.com/api/embed), [LM Studio model discovery](https://lmstudio.ai/docs/developer/rest/list), [LM Studio chat](https://lmstudio.ai/docs/developer/openai-compat/chat-completions).
+
+Provider definitions and ciphertext live in PostgreSQL. Restore the matching credential key before using restored providers. A missing or different key prevents use of the stored credential. Re-enter the credential after an intentional key change. The application keeps note and graph workflows available without a provider. The schema 3 rollback build [`60729ca28fdc94c08c7838ee27986f56a973f8af`](https://github.com/offbyhabit/noted/commit/60729ca28fdc94c08c7838ee27986f56a973f8af) continues serving the existing workspace while retaining the new provider table. Preserve the migrated database and its key when restoring that application build.
 
 ## Back up and restore PostgreSQL
 

@@ -18,6 +18,7 @@ import (
 	"noted/internal/auth"
 	"noted/internal/folders"
 	"noted/internal/knowledge"
+	"noted/internal/localai"
 	"noted/internal/middleware"
 	"noted/internal/mindmaps"
 	"noted/internal/notes"
@@ -38,11 +39,13 @@ type Config struct {
 	TrustedProxies         string
 	Search                 search.Config
 	DisableKnowledgeGraphs bool
+	LocalAI                localai.Config
 }
 type Server struct {
 	store     storage.Store
 	engine    *syncengine.Engine
 	searcher  *search.Engine
+	localAI   *localai.Service
 	shares    shares.Store
 	presence  shares.Presence
 	config    Config
@@ -75,6 +78,11 @@ func New(ctx context.Context, db *postgresdb.Database, assets fs.FS, cfg Config,
 			return nil, fmt.Errorf("invalid TRUSTED_PROXIES CIDR: %w", err)
 		}
 		s.limiter.Trusted = append(s.limiter.Trusted, network)
+	}
+	s.localAI, err = localai.NewService(db.DB, cfg.LocalAI)
+	s.config.LocalAI = localai.Config{}
+	if err != nil {
+		log.Warn("local provider configuration is invalid", "reason", err.Error())
 	}
 	s.searcher = search.New(db.DB, cfg.Search)
 	go s.searcher.Run(ctx)
@@ -125,6 +133,14 @@ func New(ctx context.Context, db *postgresdb.Database, assets fs.FS, cfg Config,
 		r.Get("/sessions", s.protected(s.listSessions))
 		r.Delete("/sessions", s.protected(s.revokeAll))
 		r.Delete("/sessions/{id}", s.protected(s.revoke))
+		r.Get("/local-ai/config", s.protected(s.localAIConfig))
+		r.Get("/local-ai/providers", s.localAIAdmin(s.listProviders))
+		r.Post("/local-ai/providers", s.localAIAdmin(s.saveProvider))
+		r.Put("/local-ai/providers/{id}", s.localAIAdmin(s.saveProvider))
+		r.Delete("/local-ai/providers/{id}", s.localAIAdmin(s.deleteProvider))
+		r.Post("/local-ai/providers/{id}/health", s.localAIAdmin(s.probeProvider))
+		r.Post("/local-ai/providers/{id}/chat", s.localAIAdmin(s.chatLocal))
+		r.Post("/local-ai/providers/{id}/embeddings", s.localAIAdmin(s.embedLocal))
 		r.Get("/search", s.protected(s.search))
 		r.Get("/search/diagnostics", s.protected(s.searchDiagnostics))
 		r.Get("/notes/shared", s.protected(s.sharedNotes))

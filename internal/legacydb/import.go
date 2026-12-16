@@ -181,6 +181,9 @@ func verifyEmptyTarget(ctx context.Context, target *sql.Tx) error {
 	if version >= 2 {
 		names = append(names, "knowledge_graphs")
 	}
+	if version >= 3 {
+		names = append(names, "local_providers")
+	}
 	for _, table := range tables {
 		names = append(names, table.name)
 	}

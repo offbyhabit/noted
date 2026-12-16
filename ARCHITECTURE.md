@@ -25,3 +25,8 @@ A graph is an account-owned, revisioned synchronization record. The same transac
 The workspace reuses React Flow and the sanitized Markdown renderer. A graph edit stores a bounded JSON snapshot in the account's existing offline queue. Concurrent edits use the graph revision and can be reconciled with a conflict copy. Markdown and graph import files are validated against the destination account before linking sources.
 
 The traversal endpoint reads one authorized graph snapshot from PostgreSQL and builds immutable outgoing and incoming adjacency lists in Go. Building costs O(V + E) for that graph. A keyed adjacency lookup averages O(1). Traversal is bounded by visited nodes, scanned arcs, and depth, and records the parent relationship for each result. Cycle detection operates on the explored arcs. Graph content and indexes stay within their account boundaries.
+
+
+## Local inference
+
+The optional Go local AI service scopes provider settings to an administrator's account. It uses a PostgreSQL row for validated settings and AES-GCM ciphertext. Provider requests use an operator-approved origin, a pinned dial, and request limits. The adapters translate native Ollama NDJSON or compatible SSE into a shared text stream. The client can cancel the originating HTTP request. The configured inference server performs generation and embeddings; the noted container holds no model runtime or weights.
