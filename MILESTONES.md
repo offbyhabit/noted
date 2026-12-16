@@ -108,13 +108,16 @@ Latency percentiles use up to 4,096 observations per operation, with every eight
 
 ## M4 · Local inference providers
 
-**Release candidate.** Authorized administrators can save account-specific Ollama, LM Studio, and OpenAI-compatible providers, test approved endpoints, and identify available models. The Go adapters support ordinary chat, cancellable text streams, and batched embeddings. M4 provider settings are independent from the note and graph feed.
+**Deployed and verified.** Authorized administrators can save account-specific Ollama, LM Studio, and OpenAI-compatible providers, test approved endpoints, and identify available models. The Go adapters support ordinary chat, cancellable text streams, and batched embeddings. M4 provider settings are independent from the note and graph feed.
 
 - Operator-configured origins and address pins constrain outbound requests. Tests reject unsafe origins, blocked metadata addresses, DNS rebinding, and redirects. AES-256-GCM credentials are bound to the account, provider ID, and origin. PostgreSQL tests verify ciphertext, isolation, credential replacement rules, and request concurrency.
 - Protocol tests cover native Ollama NDJSON, compatible SSE, LM Studio model discovery, response bounds, malformed responses, cancellation, timeouts, and ordered embedding vectors. Browser tests configure, test, and remove a provider using a controlled local protocol fixture. Desktop graphite and mobile light views were inspected.
 - The schema-compatible rollback release [`60729ca28fdc94c08c7838ee27986f56a973f8af`](https://github.com/offbyhabit/noted/commit/60729ca28fdc94c08c7838ee27986f56a973f8af) passed [GitHub Actions](https://github.com/offbyhabit/noted/actions/runs/49794622468), reached [Healthy in Silicon](https://offbyhabit.net/deployments/76882345-9654-4968-a47a-7901a21d850c), and passed the authenticated notes and graph smoke.
 - A fresh PostgreSQL production dump restored into a separate instance. The version 3 upgrade preserved the existing account, note, graph, sharing, and synchronization fingerprints. The exact rollback application wrote a note and graph against the upgraded schema. Restarting the M4 application verified both writes and the retained provider configuration and ciphertext.
 - No Ollama or LM Studio executable or listener was found at the checked locations, and no local inference provider was configured in production. Real-model inference remains unverified. The production workspace uses the default disabled setting.
+
+- The release [`f5619de38417978f00382ddb4626a4d0390319ff`](https://github.com/offbyhabit/noted/commit/f5619de38417978f00382ddb4626a4d0390319ff) passed [GitHub Actions](https://github.com/offbyhabit/noted/actions/runs/49797409214), including Go race detection and vulnerability checks, frontend validation, 12 Playwright scenarios, container persistence and restore, secret scanning, and the high and critical image vulnerability scans.
+- The verified commit triggered [Silicon deployment](https://offbyhabit.net/deployments/fb4fcbe7-44aa-4fec-b686-d3750f59d25b). The running container reported the exact SHA and Healthy. PostgreSQL reported clean version 3 with no configured providers. Authenticated smoke checks passed for notes, sync, native search, graphs, Markdown, and the disabled provider-management boundaries. The verification did not send any production data to an inference endpoint.
 
 ## Later milestones
 
