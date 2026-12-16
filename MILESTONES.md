@@ -95,12 +95,16 @@ Latency percentiles use up to 4,096 observations per operation, with every eight
 
 ## M3 · Semantic knowledge graphs
 
-**Release candidate.** Graphs use the workspace synchronization protocol and revision conflict handling. PostgreSQL stores graph records and independent node, relationship, source, tag, configuration, and layout rows. The React Flow editor supports typed relationships, Markdown rendering, note links, grouping, import and export, mind map conversion, and a graph explorer with bounded traversal.
+**Deployed and verified.** Graphs use the workspace synchronization protocol and revision conflict handling. PostgreSQL stores graph records and independent node, relationship, source, tag, configuration, and layout rows. The React Flow editor supports typed relationships, Markdown rendering, note links, grouping, import and export, mind map conversion, and a graph explorer with bounded traversal.
 
 - The compatibility release [`46897003d59ed18b5af9b2bc1d4c6161b551287e`](https://github.com/offbyhabit/noted/commit/46897003d59ed18b5af9b2bc1d4c6161b551287e) passed [GitHub Actions](https://github.com/offbyhabit/noted/actions/runs/49789137767), reached [Healthy in Silicon](https://offbyhabit.net/deployments/c700ff38-7be5-4599-a17b-725267e902c5), and passed the authenticated production smoke. It accepts the additive graph schema and defers graph edits while allowing other queued records to sync.
 - A fresh PostgreSQL production dump restored into a separate instance. The isolated upgrade to version 2 preserved the core account, note, revision, sharing, and synchronization fingerprints. The exact rollback build used the upgraded database, deferred an attempted graph write, and persisted a test note. Restarting the M3 application read both the original graph and the rollback note.
 - Graph import preserves links present in the destination workspace. References to missing notes and tags are omitted and reported. Conflicting edits are resolved at the graph revision level, including keeping a separate copy.
 - Traversal builds a bounded in-memory adjacency index from the authorized PostgreSQL graph snapshot. Individual graphs support up to 300 nodes, 900 relationships, and a 512 KiB serialized snapshot. The server caps each traversal at eight hops, 300 nodes, and 3,000 scanned arcs.
+
+- The release [`803a2f235d881f075821b0926f94fe1f3c92a1f6`](https://github.com/offbyhabit/noted/commit/803a2f235d881f075821b0926f94fe1f3c92a1f6) passed [GitHub Actions](https://github.com/offbyhabit/noted/actions/runs/49792886826). Go tests, PostgreSQL integration, race detection, vet, govulncheck, TypeScript, six frontend unit tests, npm audit, and all 12 Playwright scenarios passed. CI passed the Docker build, container persistence and restore checks, secret scan, and high and critical image vulnerability scans.
+- Inspected the rendered graph at 1440 × 900 in dark mode and 390 × 844 in light mode. The browser regression verifies that two connected nodes fit in both viewports and exercises Markdown, JSON import and export, traversal, and an offline edit conflict between devices.
+- The verified push triggered [Silicon deployment](https://offbyhabit.net/deployments/121c7bdd-0664-4798-bda0-917f35482779). The running container reported the exact SHA and Healthy. Production PostgreSQL reported clean schema version 2. Authenticated smoke checks confirmed notes, search, linked graph nodes, Markdown, traversal, diagnostics, fixture deletion, and session revocation.
 
 ## Later milestones
 
