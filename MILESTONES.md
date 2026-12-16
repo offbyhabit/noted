@@ -133,7 +133,7 @@ Latency percentiles use up to 4,096 observations per operation, with every eight
 
 ## M6 · Hybrid retrieval and GraphRAG
 
-**Locally verified.** Workspace sessions can retrieve exact matches, BM25 results, and scoped semantic chunks through weighted Reciprocal Rank Fusion. Bounded typed graph traversal adds related nodes and linked notes. Context carries source and graph revisions, byte spans, scores, and relationship paths. It has a serialized byte budget and remains separate from future chat instructions. The endpoint returns lexical results when a model is unconfigured or unavailable. No schema change is required, and the M5 image remains compatible with version 4.
+**Deployed and verified.** Workspace sessions can retrieve exact matches, BM25 results, and scoped semantic chunks through weighted Reciprocal Rank Fusion. Bounded typed graph traversal adds related nodes and linked notes. Context carries source and graph revisions, byte spans, scores, and relationship paths. It has a serialized byte budget and remains separate from future chat instructions. The endpoint returns lexical results when a model is unconfigured or unavailable. No schema change is required, and the M5 image remains compatible with version 4.
 
 - Go tests with PostgreSQL, race detection, vet, govulncheck, TypeScript, six frontend unit tests, npm audit, production build, and all 12 Chromium scenarios passed locally. Browser checks call retrieval from a signed-in graph workspace and confirm request-origin protection, scoped exact matching, and relationship provenance.
 - Integration coverage includes cross-account graph and note IDs, nested folders and tags, cyclic and disconnected graph links, contradictory relationships, stale index exclusion, deleted sources, budget enforcement, untrusted context serialization, provider failures, and lexical fallback.
@@ -144,6 +144,9 @@ Latency percentiles use up to 4,096 observations per operation, with every eight
 | Lexical | 0.625 | 0.833 | 1.000 | 0.833 | 16.70 ms | 1,119 B |
 | Semantic | 0.750 | 1.000 | 1.000 | 1.000 | 19.41 ms | 1,290 B |
 | Hybrid with traversal | 0.750 | 1.000 | 1.000 | 1.000 | 21.84 ms | 2,308 B |
+
+- A separate run used actual all-MiniLM embeddings served by a loopback OpenAI-compatible `llama-server` against the same disposable dataset. Precision at 4 was 0.625 for semantic-only and 0.688 for hybrid. Recall and relevant-source coverage were 0.833 and 0.917, with MRR 1.000 for both. Mean latency was 28.00 ms and 28.88 ms, and mean serialized context was 1,193 B and 2,206 B. The same compatible Go adapter also discovered and streamed text from a local Qwen2.5 0.5B model. These small trials used synthetic workspace content. Production inference remains disabled. [llama.cpp release](https://github.com/ggml-org/llama.cpp/releases/tag/b13382), [all-MiniLM](https://ollama.com/library/all-minilm), [Qwen2.5](https://ollama.com/library/qwen2.5:0.5b).
+- Release [`5df0adf9ca0ae608349f571879fddc92fd0ac34e`](https://github.com/offbyhabit/noted/commit/5df0adf9ca0ae608349f571879fddc92fd0ac34e) passed [GitHub Actions](https://github.com/offbyhabit/noted/actions/runs/49867443520), including the PostgreSQL, browser, container build and persistence, and security gates. The push triggered [Silicon deployment](https://offbyhabit.net/deployments/b22fa3c2-e19a-4a49-93bc-d2f00b3606b6). The exact running container reported Healthy and clean PostgreSQL version 4. Authenticated smoke checks confirmed lexical GraphRAG with typed provenance and linked Markdown, isolation after deletion, note synchronization, graph rendering, and unavailable provider administration for the ordinary test account.
 
 ## Later milestones
 
