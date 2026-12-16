@@ -25,9 +25,9 @@ var migrations embed.FS
 // SchemaVersion is the latest PostgreSQL migration bundled with this build.
 const SchemaVersion = 4
 
-// Version 4 adds derived knowledge indexing tables and source triggers.
-// Existing workspace and provider data remain compatible on rollback.
-const maximumCompatibleSchemaVersion = 4
+// Version 5 adds conversation and message tables independently of existing
+// workspace, retrieval, and indexing data.
+const maximumCompatibleSchemaVersion = 5
 
 type Config struct {
 	URL          string
