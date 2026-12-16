@@ -206,10 +206,12 @@ export class SyncClient {
     const options = { account: this.account, signal: controller.signal }
     try {
       await this.refresh()
+      const deferred = new Set<Kind>()
+      const available = (item: Pending) => !deferred.has(item.mutation.kind) && (item.resolved || !this.state.conflicts[keyOf(item.mutation)])
       for (let count = 0; count < 80 && this.active; count++) {
         let pending: Pending | undefined
         await this.change(state => {
-          pending = state.queue.find(item => item.resolved || !state.conflicts[keyOf(item.mutation)])
+          pending = state.queue.find(item => !deferred.has(item.mutation.kind) && (item.resolved || !state.conflicts[keyOf(item.mutation)]))
           if (pending) pending.frozen = true
         }, false)
         if (!pending) break
@@ -220,6 +222,10 @@ export class SyncClient {
         try {
           result = await api<Result>('/sync', { ...options, method: 'POST', body: { device: this.state.device, mutation } })
         } catch (error) {
+          if (error instanceof ApiError && error.status === 503 && error.code === 'graph_sync_unavailable') {
+            deferred.add(mutation.kind)
+            continue
+          }
           if (retryable(error) || !(error instanceof ApiError) || error.status === 401) throw error
           reason = error.message
           result = { status: 'conflict', record: this.state.records[key] ?? { kind: mutation.kind, id: mutation.recordId, revision: 0, updatedAt: 0 } }
@@ -246,8 +252,9 @@ export class SyncClient {
       }
       this.delay = 1000
       const conflicts = Object.values(this.state.conflicts)
-      const remaining = this.state.queue.some(item => item.resolved || !this.state.conflicts[keyOf(item.mutation)])
-      this.emit(conflicts.length ? (conflicts.some(item => item.reason) ? 'Synchronization failed' : 'Conflict detected') : remaining ? 'Synchronizing' : 'Synced')
+      const remaining = this.state.queue.some(available)
+      const deferredChanges = this.state.queue.some(item => deferred.has(item.mutation.kind))
+      this.emit(conflicts.length ? (conflicts.some(item => item.reason) ? 'Synchronization failed' : 'Conflict detected') : remaining ? 'Synchronizing' : deferredChanges ? 'Synchronization failed' : 'Synced')
       if (remaining) this.schedule(0)
     } catch (error) {
       if (!this.active) return

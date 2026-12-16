@@ -33,6 +33,15 @@ func (s *Server) push(w http.ResponseWriter, r *http.Request, i sessions.Identit
 	if !middleware.Decode(w, r, &request) {
 		return
 	}
+	if request.Mutation.Kind == "knowledgegraphs" {
+		if _, supported := s.store.Domains[request.Mutation.Kind]; !supported {
+			middleware.JSON(w, 503, map[string]string{
+				"error": "Knowledge graph synchronization is temporarily unavailable.",
+				"code":  "graph_sync_unavailable",
+			})
+			return
+		}
+	}
 	result, err := s.engine.Push(r.Context(), i.User.ID, request.Device, request.Mutation)
 	if err != nil {
 		s.fail(w, err)

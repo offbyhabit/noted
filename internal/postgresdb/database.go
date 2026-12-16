@@ -24,6 +24,10 @@ var migrations embed.FS
 
 const schemaVersion = 1
 
+// Version 2 adds graph tables and preserves every version 1 table and feed.
+// This release can be restored without rolling back those tables or writes.
+const maximumCompatibleSchemaVersion = 2
+
 type Config struct {
 	URL          string
 	MigrationURL string
@@ -80,6 +84,13 @@ func Migrate(ctx context.Context, url string) error {
 		return err
 	}
 	defer db.Close()
+	version, dirty, err := readSchema(ctx, db)
+	if err == nil && version > schemaVersion {
+		if !schemaCompatible(version, dirty) {
+			return errors.New("PostgreSQL schema is not ready")
+		}
+		return nil
+	}
 	driver, err := migratedriver.WithInstance(db, &migratedriver.Config{StatementTimeout: 2 * time.Minute})
 	if err != nil {
 		return safeError("initialize PostgreSQL migration driver", err)
@@ -144,15 +155,23 @@ func Open(ctx context.Context, config Config) (*Database, error) {
 	return &Database{DB: sqlDB, ORM: orm}, nil
 }
 
-func checkSchema(ctx context.Context, db *sql.DB) error {
+func readSchema(ctx context.Context, db *sql.DB) (version int, dirty bool, err error) {
 	check, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	var version int
-	var dirty bool
-	if err := db.QueryRowContext(check, "SELECT version,dirty FROM schema_migrations").Scan(&version, &dirty); err != nil {
+	err = db.QueryRowContext(check, "SELECT version,dirty FROM schema_migrations").Scan(&version, &dirty)
+	return
+}
+
+func schemaCompatible(version int, dirty bool) bool {
+	return !dirty && version >= schemaVersion && version <= maximumCompatibleSchemaVersion
+}
+
+func checkSchema(ctx context.Context, db *sql.DB) error {
+	version, dirty, err := readSchema(ctx, db)
+	if err != nil {
 		return safeError("check PostgreSQL schema", err)
 	}
-	if version != schemaVersion || dirty {
+	if !schemaCompatible(version, dirty) {
 		return errors.New("PostgreSQL schema is not ready")
 	}
 	return nil

@@ -102,6 +102,8 @@ The script checks liveness, database readiness, anonymous access denial, authent
 
 Record the last healthy SHA and the corresponding Silicon deployment before promotion. If the replacement fails readiness or smoke, use Silicon's **Deploy** dialog with the bound GitHub source and the previous full SHA. Verify that deployment reaches **Healthy**, uses the original volume, and passes the smoke script from that revision. Follow with a corrective commit on a candidate branch and promote it through CI. Keep Git history intact.
 
+The M3 rollout uses an additive PostgreSQL migration. Its rollback release accepts both schema versions 1 and 2, continues to serve notes, and returns a retryable response for pending knowledge graph mutations. After version 2 accepts writes, retain the additive tables and use the verified rollback release SHA recorded in [MILESTONES.md](MILESTONES.md).
+
 An application-only rollback requires schema and data compatibility. The release's migration runbook governs recovery across incompatible schema changes. When restoring a backup, keep the current volume intact so writes accepted after the backup can be recovered.
 
 ## Run PostgreSQL in Silicon
