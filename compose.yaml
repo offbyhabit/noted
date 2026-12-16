@@ -36,7 +36,7 @@ services:
       - ALL
 
   postgres:
-    image: noted-postgres:18.7
+    image: noted-postgres:18.7-r1
     build:
       context: .
       dockerfile: docker/postgres/Dockerfile
