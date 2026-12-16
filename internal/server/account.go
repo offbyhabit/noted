@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"noted/internal/aiworkspace"
 	"noted/internal/auth"
 	"noted/internal/middleware"
 	"noted/internal/sessions"
@@ -240,6 +241,11 @@ func (s *Server) exportAccount(w http.ResponseWriter, r *http.Request, i session
 	}
 	result["revisions"] = revisions
 	result["shares"], err = shares.Export(ctx, tx, i.User.ID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	result["aiConversations"], err = aiworkspace.Export(ctx, tx, i.User.ID)
 	if err != nil {
 		s.fail(w, err)
 		return

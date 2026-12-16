@@ -13,5 +13,6 @@
 | M5 | Markdown-aware chunks, durable PostgreSQL jobs, and versioned embeddings |
 | M6 | Hybrid ranking, graph expansion, attributed context, and retrieval evaluation |
 | M7 | Streaming local AI, conversation persistence, Context Inspector, and Context Playground |
+| M7.1 | Email-code password recovery with SMTP delivery, expiration, and session revocation |
 | M8 | Scoped external knowledge API, token management, and integration examples |
 | M9 | Security and performance validation, browser review, verified disaster recovery, and final release |

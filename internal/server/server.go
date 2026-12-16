@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"noted/internal/aiworkspace"
 	"noted/internal/auth"
 	"noted/internal/folders"
 	"noted/internal/indexing"
@@ -51,6 +52,7 @@ type Server struct {
 	localAI   *localai.Service
 	indexer   *indexing.Service
 	retriever *retrieval.Service
+	ai        *aiworkspace.Service
 	shares    shares.Store
 	presence  shares.Presence
 	config    Config
@@ -95,6 +97,7 @@ func New(ctx context.Context, db *postgresdb.Database, assets fs.FS, cfg Config,
 	}
 	s.searcher = search.New(db.DB, cfg.Search)
 	s.retriever = retrieval.New(db.DB, s.searcher, s.indexer, !cfg.DisableKnowledgeGraphs)
+	s.ai = aiworkspace.New(db.DB, s.retriever, s.localAI)
 	go s.searcher.Run(ctx)
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler { return middleware.Headers(s.secure, next) })
@@ -158,6 +161,13 @@ func New(ctx context.Context, db *postgresdb.Database, assets fs.FS, cfg Config,
 		r.Get("/search", s.protected(s.search))
 		r.Get("/search/diagnostics", s.protected(s.searchDiagnostics))
 		r.Post("/retrieval", s.protected(s.retrieveKnowledge))
+		r.Post("/ai/context", s.protected(s.previewContext))
+		r.Post("/ai/compare", s.localAIAdmin(s.compareResponse))
+		r.Get("/ai/conversations", s.protected(s.listConversations))
+		r.Post("/ai/conversations", s.protected(s.createConversation))
+		r.Get("/ai/conversations/{id}", s.protected(s.conversationDetail))
+		r.Delete("/ai/conversations/{id}", s.protected(s.deleteConversation))
+		r.Post("/ai/conversations/{id}/stream", s.localAIAdmin(s.streamConversation))
 		r.Get("/notes/shared", s.protected(s.sharedNotes))
 		if !cfg.DisableKnowledgeGraphs {
 			r.Get("/knowledgegraphs/{id}/traverse", s.protected(s.traverseGraph))

@@ -176,6 +176,14 @@ In **Settings → Local AI → Knowledge indexing**, select a provider with a co
 
 Schema 4 adds the job, chunk, and vector tables and uses the same PostgreSQL volume and backup process. The compatible rollback release is [`944e494b540695b23506f4e16cda0dc954975b30`](https://github.com/offbyhabit/noted/commit/944e494b540695b23506f4e16cda0dc954975b30). It preserves provider and indexing data. Notes and graph edits continue to queue durable jobs during a rollback when a profile is active. A subsequent indexing release resumes the jobs. No worker runtime or separate storage service is required.
 
+## Local AI conversations and Context Playground
+
+Use **Features → Context Playground** for retrieval and prompt inspection with a workspace session. Select **No model** to inspect context without running chat inference. Embedding queries still use the account's active local embedding profile when applicable. Choose lexical mode to run the query solely against the local Go indexes.
+
+Local AI conversations and model comparison use the same `LOCAL_AI_*` settings, approved origins, and account provider configuration described above. Start with a configured chat model under **Settings → Local AI**, then select it under **Features → Local AI**. Keep reverse proxy buffering disabled for SSE and allow enough read time for retrieval and the configured provider request timeout. Browser cancellation closes the request and propagates to the provider.
+
+Schema 5 adds `ai_conversations` and `ai_messages` to the existing PostgreSQL database. Their contents are private workspace data and are included in database backups and account exports. The application does not need additional data directories or containers. Before updating, restore a PostgreSQL dump to an isolated database and check that the previous compatible image can still run after migration. For M7, the compatible rollback build is [`3e91f481e4b3f7a78e9e712f866cc9494a9d95f2`](https://github.com/offbyhabit/noted/commit/3e91f481e4b3f7a78e9e712f866cc9494a9d95f2). Keep schema 5 in place during a rollback so conversation history is available when the feature returns.
+
 ## Back up and restore PostgreSQL
 
 Use a protected PostgreSQL service profile or password file for the operator role. Keep dumps off the active database volume. Restore to a separate database to check each recovery procedure before replacing production.

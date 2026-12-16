@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type CSSProperties, type ReactNode } from 'react'
-import { Archive, ArrowLeft, ChevronDown, ChevronRight, Cloud, CloudCheck, CloudOff, Command, Copy, Download, FileText, FolderClosed, FolderPlus, FolderTree, GitBranch, History, ChevronUp, LogOut, Maximize2, Network, PanelLeft, PanelLeftClose, PanelLeftOpen, Plus, Radio, RefreshCw, Search, Settings, Star, Tag, UserRound, Trash2, Upload, WifiOff, X } from 'lucide-react'
+import { Archive, ArrowLeft, ChevronDown, ChevronRight, CircuitBoard, Cloud, CloudCheck, CloudOff, Command, Copy, Download, FileText, FlaskConical, FolderClosed, FolderPlus, FolderTree, GitBranch, History, ChevronUp, LogOut, Maximize2, Network, PanelLeft, PanelLeftClose, PanelLeftOpen, Plus, Radio, RefreshCw, Search, Settings, Star, Tag, UserRound, Trash2, Upload, WifiOff, X } from 'lucide-react'
 import { api } from './api'
 import { Account } from './Account'
 import { AppearanceSettings, defaultLocalAppearance, Surface, validLocalAppearance } from './appearance'
@@ -8,6 +8,7 @@ import { NoteExplorer } from './NoteExplorer'
 import { ShareDialog } from './ShareDialog'
 import { SearchDiagnostics } from './SearchDiagnostics'
 import type { LocalAIConfig } from './ProviderSettings'
+import type { Ref as SourceRef } from './ai-client'
 import { copyGraph, emptyGraph, fromMindMap, importGraph, type KnowledgeGraph } from './knowledge'
 import { defaultPaneLayout, useDevicePreference, validPaneLayout } from './device-preferences'
 import { NavigationItem, PaneResizer, SyncIndicator } from './workspace-ui'
@@ -18,7 +19,9 @@ import { ContextMenu, Empty, Logo, Modal, nameInitial } from './ui'
 const MapCanvas = lazy(() => import('./MindMap').then(module => ({ default: module.MapCanvas })))
 const LocalProviders = lazy(() => import('./ProviderSettings').then(module => ({ default: module.ProviderSettings })))
 const GraphEditor = lazy(() => import('./KnowledgeGraphEditor').then(module => ({ default: module.KnowledgeGraphEditor })))
-type View = 'graphs' | 'shared' | 'all' | 'favorites' | 'recent' | 'archived' | 'trash' | 'maps' | 'settings' | `folder:${string}` | `tag:${string}`
+const LocalAI = lazy(() => import('./AIWorkspace').then(module => ({ default: module.AIWorkspace })))
+const Playground = lazy(() => import('./ContextPlayground').then(module => ({ default: module.ContextPlayground })))
+type View = 'graphs' | 'shared' | 'all' | 'favorites' | 'recent' | 'archived' | 'trash' | 'maps' | 'settings' | 'ai' | 'playground' | `folder:${string}` | `tag:${string}`
 type Prompt = { title: string; label?: string; value?: string; text?: string; confirmLabel?: string; action: (value: string) => void; destructive?: boolean }
 const navigation = [
   ['all', 'All notes', FileText, 'blue'], ['favorites', 'Favorites', Star, 'amber'], ['recent', 'Recently edited', History, 'teal'],
@@ -27,6 +30,7 @@ const navigation = [
 
 const features = [
   ['maps', 'Mind maps', Network, 'lavender'], ['graphs', 'Knowledge graphs', GitBranch, 'teal'], ['shared', 'Shared notes', Radio, 'blue'],
+  ['ai', 'Local AI', CircuitBoard, 'lavender'], ['playground', 'Context Playground', FlaskConical, 'teal'],
 ] as const
 const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean'
 
@@ -45,6 +49,7 @@ export function Workspace({ user, update, leave, expired, graphsEnabled }: { use
   const [noteId, setNoteId] = useState('')
   const [mapId, setMapId] = useState('')
   const [graphId, setGraphId] = useState('')
+  const [sourceNode, setSourceNode] = useState('')
   const [featuresOpen, setFeaturesOpen] = useDevicePreference(user.id, 'features-open', true, isBoolean)
   const [sharedNoteIds, setSharedNoteIds] = useState<string[] | null>(null)
   const [sharedError, setSharedError] = useState('')
@@ -98,14 +103,23 @@ export function Workspace({ user, update, leave, expired, graphsEnabled }: { use
   const save = useCallback(<K extends Kind>(kind: K, id: string, data: Data[K], base?: number) => client.save(kind, id, data, base).catch(error => { capture(error); throw error }), [client, capture])
   const quietly = useCallback(<K extends Kind>(kind: K, id: string, data: Data[K], base?: number) => { void save(kind, id, data, base).catch(() => {}) }, [save])
   const remove = (kind: Kind, id: string) => { void client.remove(kind, id).catch(capture) }
-  const switchView = (next: View) => { setView(next); setNoteId(''); setMapId(''); setGraphId(''); setMobileNav(false); setFocus(false) }
+  const switchView = (next: View) => {
+    setView(next); setNoteId(''); setMapId(''); setGraphId(''); setSourceNode(''); setMobileNav(false); setFocus(false)
+    if (next === 'ai' || next === 'playground') setNotice('')
+  }
   const openNote = useCallback((id: string) => { setNoteId(id); setMobileNav(false); setMapId(''); setGraphId('') }, [])
+  function openSource(source: SourceRef) {
+    if (source.kind === 'note') { switchView('all'); openNote(source.id); return }
+    const id = source.kind === 'graph' ? source.id : source.graphId
+    if (!id) return
+    switchView('graphs'); setGraphId(id); setSourceNode(source.kind === 'node' ? source.id : '')
+  }
   function newWorkspaceNote(title?: string, body?: string, folderId = lastCreatedFolder) {
     const id = uid()
     const data = newNote(title, body, folderId)
     if (view.startsWith('tag:')) data.tagIds = [view.slice(4)]
     quietly('notes', id, data)
-    if (view === 'graphs' || view === 'shared' || view === 'maps' || view === 'settings' || view === 'trash' || view === 'archived' || view === 'favorites') setView('all')
+    if (view === 'graphs' || view === 'shared' || view === 'maps' || view === 'settings' || view === 'trash' || view === 'archived' || view === 'favorites' || view === 'ai' || view === 'playground') setView('all')
     openNote(id); setMode('source')
     return id
   }
@@ -294,8 +308,11 @@ export function Workspace({ user, update, leave, expired, graphsEnabled }: { use
   const mapPage = view === 'maps'
   const graphPage = view === 'graphs'
   const sharedPage = view === 'shared'
+  const aiPage = view === 'ai' || view === 'playground'
+  const assistantProps = { account: user.id, allowed: !!localAI?.manage, options: { graphs, notes, tags, folders }, onOpenSource: openSource,
+    onSettings: () => { setSettings('providers'); switchView('settings') } }
   const paneVariables = { '--sidebar-width': layout.navigationWidth + 'px', '--explorer-width': layout.explorerWidth + 'px' } as CSSProperties
-  return <Surface appearance={appearance} local={localAppearance} variables={paneVariables} className={`workspace ${collapsed ? 'sidebar-collapsed' : ''} ${explorerCollapsed ? 'explorer-collapsed' : ''} ${mobileNav ? 'mobile-nav-open' : ''} ${focus ? 'focus-mode' : ''} ${note || map || graph ? 'has-selection' : ''} ${settingsPage ? 'settings-view' : ''}`}>
+  return <Surface appearance={appearance} local={localAppearance} variables={paneVariables} className={`workspace ${collapsed ? 'sidebar-collapsed' : ''} ${explorerCollapsed ? 'explorer-collapsed' : ''} ${mobileNav ? 'mobile-nav-open' : ''} ${focus ? 'focus-mode' : ''} ${note || map || graph ? 'has-selection' : ''} ${settingsPage ? 'settings-view' : ''} ${aiPage ? 'ai-view' : ''}`}>
     <a className="skip-link" href="#workspace-main">Skip to workspace</a>
     {mobileNav && <button className="sidebar-overlay" onClick={() => setMobileNav(false)} aria-label="Close navigation" />}
     <aside className="workspace-sidebar" id="workspace-navigation">
@@ -335,13 +352,16 @@ export function Workspace({ user, update, leave, expired, graphsEnabled }: { use
       <PaneResizer label="Resize navigation" controls="workspace-navigation" min={180} max={390} value={layout.navigationWidth} resize={navigationWidth => setLayout(current => ({ ...current, navigationWidth }))} />
     </aside>
     <div className="workspace-main" id="workspace-main" tabIndex={-1}>
-      <header className="workspace-top"><button className="icon-btn open-sidebar" aria-label="Open navigation" onClick={() => { if (innerWidth <= 780) setMobileNav(true); else toggleNavigation() }}><PanelLeft size={19} /></button><button type="button" className="icon-btn open-explorer" title="Show note explorer" aria-label="Show note explorer" onClick={toggleExplorer}><PanelLeftOpen size={17} /></button><div className="mobile-brand"><Logo /></div><span className="workspace-location">{settingsPage ? 'Settings' : viewTitle}</span>
+      <header className="workspace-top"><button className="icon-btn open-sidebar" aria-label="Open navigation" onClick={() => { if (innerWidth <= 780) setMobileNav(true); else toggleNavigation() }}><PanelLeft size={19} /></button>{!aiPage && <button type="button" className="icon-btn open-explorer" title="Show note explorer" aria-label="Show note explorer" onClick={toggleExplorer}><PanelLeftOpen size={17} /></button>}<div className="mobile-brand"><Logo /></div><span className="workspace-location">{settingsPage ? 'Settings' : viewTitle}</span>
         <button className="icon-btn mobile-search" aria-label="Search and commands" onClick={() => setPalette(true)}><Search size={19} /></button><button className="icon-btn mobile-sync" title={state.status} aria-label={state.status} onClick={() => setConflicts(true)}><StatusIcon size={18} /></button></header>
       {!state.ready ? <Empty icon={Cloud} title="Opening your workspace…" /> : settingsPage ? <div className="settings-page"><h1>Settings</h1><div className="settings-tabs" role="group" aria-label="Settings section"><button aria-pressed={settings === 'appearance'} onClick={() => setSettings('appearance')}>Appearance</button><button aria-pressed={settings === 'account'} onClick={() => setSettings('account')}>Account</button><button aria-pressed={settings === 'search'} onClick={() => setSettings('search')}>Search</button>{localAI?.manage && <button aria-pressed={settings === 'providers'} onClick={() => setSettings('providers')}>Local AI</button>}</div>
         {settings === 'appearance' ? <AppearanceSettings value={appearance} local={localAppearance} saveLocal={saveLocalAppearance} save={(value: Appearance) => quietly('settings', 'appearance', value)} /> : settings === 'search' ? <SearchDiagnostics key={user.id} account={user.id} />
         : settings === 'providers' && localAI?.manage ? <Suspense fallback={<Empty icon={Cloud} title="Loading local providers…" />}><LocalProviders key={user.id} account={user.id} config={localAI} /></Suspense>
         : <Account user={user} update={update} leave={leave} pending={state.pending} localExport={() => client.localExport()} clearLocal={() => client.clearLocal()} />}</div>
-        : <div className="workspace-content">
+        : aiPage ? <Suspense fallback={<Empty icon={CircuitBoard} title="Opening local AI…" />}>
+          {view === 'ai' ? <LocalAI key={user.id} {...assistantProps} onSave={(title, markdown) => { newWorkspaceNote(title, markdown); setNotice('Response saved as a Markdown note.') }} />
+            : <Playground key={user.id} {...assistantProps} />}
+        </Suspense> : <div className="workspace-content">
           <section className="notes-pane" id="workspace-explorer" aria-label={viewTitle}>
             <header className={graphPage ? "notes-pane-header graph-library-header" : "notes-pane-header"}><div><h1>{viewTitle}</h1><p>{graphPage ? graphs.length + (graphs.length === 1 ? ' graph' : ' graphs') : mapPage ? maps.length + (maps.length === 1 ? ' map' : ' maps') : visibleNotes.length + (visibleNotes.length === 1 ? ' note' : ' notes')}</p></div>
               <div className="explorer-header-tools">
@@ -354,7 +374,7 @@ export function Workspace({ user, update, leave, expired, graphsEnabled }: { use
                 <button type="button" className="icon-btn explorer-collapse" aria-label="Collapse note explorer" title="Collapse note explorer" onClick={toggleExplorer}><PanelLeftClose size={17} /></button>
               </div>
             </header>
-            {graphPage ? <div className="explorer-items">{graphs.length ? graphs.map(item => <button type="button" key={item.id} aria-current={graphId === item.id ? 'true' : undefined} className={'note-row ' + (graphId === item.id ? 'selected' : '')} onClick={() => setGraphId(item.id)}>
+            {graphPage ? <div className="explorer-items">{graphs.length ? graphs.map(item => <button type="button" key={item.id} aria-current={graphId === item.id ? 'true' : undefined} className={'note-row ' + (graphId === item.id ? 'selected' : '')} onClick={() => { setSourceNode(''); setGraphId(item.id) }}>
               <span className="soft-icon"><GitBranch size={16} /></span><span><strong>{item.data.title}</strong><small>{item.data.nodes.length} nodes</small></span>
             </button>) : <Empty icon={GitBranch} title="No knowledge graphs yet"><button className="btn subtle small" onClick={newGraph}>Create a graph</button></Empty>}</div>
             : mapPage ? <div className="explorer-items">{maps.length > 0 ? maps.map(item => <button key={item.id} className={'note-row ' + (mapId === item.id ? 'selected' : '')} onClick={() => setMapId(item.id)}><span className="soft-icon"><Network size={16} /></span><span><strong>{item.data.title}</strong><small>{item.data.nodes.length} nodes</small></span></button>) : <Empty icon={Network} title="No mind maps yet"><button className="btn subtle small" onClick={makeMap}>Create a mind map</button></Empty>}</div>
@@ -368,7 +388,7 @@ export function Workspace({ user, update, leave, expired, graphsEnabled }: { use
           </section>
           <section className="document-pane" aria-label={graphPage ? 'Knowledge graph editor' : mapPage ? 'Mind map editor' : 'Note editor'}>
             {graphPage ? graph ? <Suspense fallback={<Empty icon={GitBranch} title="Loading knowledge graph…" />}>
-              <GraphEditor key={graph.id} entry={graph} account={user.id} appearance={appearance} notes={notes.filter(item => item.data.state !== 'trash')} tags={tags}
+              <GraphEditor key={graph.id + '/' + sourceNode} entry={graph} account={user.id} appearance={appearance} initialNodeId={sourceNode} notes={notes.filter(item => item.data.state !== 'trash')} tags={tags}
                 save={(data, base) => save('knowledgegraphs', graph.id, data, base)} createNote={createFromGraph}
                 openNote={id => { switchView('all'); openNote(id) }} duplicate={() => openGraph(copyGraph(graph.data, graph.data.title + ' copy'))}
                 remove={() => setPrompt({ title: 'Delete knowledge graph?', text: `Delete “${graph.data.title}” and its relationships?`, destructive: true, action: () => { remove('knowledgegraphs', graph.id); setGraphId('') } })}
@@ -409,6 +429,7 @@ export function Workspace({ user, update, leave, expired, graphsEnabled }: { use
       { label: 'Appearance settings', run: () => { setSettings('appearance'); switchView('settings') }, icon: <Settings size={17} /> },
       ...(graphsEnabled ? [{ label: 'New knowledge graph', run: newGraph, icon: <GitBranch size={17} /> }] : []),
       { label: 'Search diagnostics', run: () => { setSettings('search'); switchView('settings') }, icon: <Search size={17} /> },
+      { label: 'Local AI', run: () => switchView('ai'), icon: <CircuitBoard size={17} /> }, { label: 'Context Playground', run: () => switchView('playground'), icon: <FlaskConical size={17} /> },
       { label: 'Distraction-free writing', run: () => setFocus(!focus), icon: <Maximize2 size={17} /> },
     ]} />}
     {conflicts && <Modal title="Synchronization" close={() => setConflicts(false)} className="wide-dialog"><p className="muted">{state.status}{state.pending ? ' · ' + state.pending + ' pending' : ''}</p>

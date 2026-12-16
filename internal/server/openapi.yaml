@@ -1566,7 +1566,7 @@ paths:
               additionalProperties: false
               properties:
                 query: {type: string, minLength: 1, maxLength: 400, description: Maximum 400 UTF-8 bytes.}
-                scope:
+                scope: &knowledgeScope
                   type: object
                   additionalProperties: false
                   properties:
@@ -1574,7 +1574,7 @@ paths:
                     noteIds: {type: array, maxItems: 64, uniqueItems: true, items: *id002}
                     folderIds: {type: array, maxItems: 16, uniqueItems: true, items: *id002}
                     tagId: *id002
-                config:
+                config: &retrievalConfig
                   type: object
                   additionalProperties: false
                   properties:
@@ -1680,6 +1680,120 @@ paths:
         '422': {description: Invalid query, scope, or limits}
         '503': {description: Retrieval or search capacity reached}
         '504': {description: Retrieval deadline exceeded}
+  /ai/context:
+    post:
+      summary: Build the actual local model messages for a Playground query
+      security: [{SessionCookie: []}, {DevelopmentCookie: []}]
+      requestBody: &workspaceAIRequest
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                text: {type: string, maxLength: 8192}
+                providerId: *id002
+                model: {type: string, maxLength: 200}
+                useKnowledge: *id004
+                scope: *knowledgeScope
+                config: *retrievalConfig
+                requestId: *id002
+                retryMessageId: *id002
+      responses:
+        '200':
+          description: Context, actual role and content messages, and optional resolved model and budget.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  context: {type: object}
+                  prompt:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        role: {type: string, enum: [system, user, assistant]}
+                        content: *id001
+                  query: *id001
+                  model: *id001
+                  modelContext: *id003
+                  reservedOutput: *id003
+        '401': {description: Authentication required}
+        '403': {description: Origin validation failed or selected model access is unavailable}
+        '404': {description: Source or provider unavailable}
+        '422': {description: Invalid request or prompt exceeds the model budget}
+  /ai/compare:
+    post:
+      summary: Stream an ephemeral Playground response from a selected local model
+      security: [{SessionCookie: []}, {DevelopmentCookie: []}]
+      requestBody: *workspaceAIRequest
+      responses:
+        '200':
+          description: SSE events with the exact prompt in preview, text in delta, and latency in done. Errors after the stream starts use an error event.
+          content:
+            text/event-stream:
+              schema: {type: string}
+        '403': {description: Provider access unavailable}
+        '422': {description: Invalid request or prompt exceeds the model budget}
+  /ai/conversations:
+    get:
+      summary: List up to 30 owned conversations in recent activity order
+      security: [{SessionCookie: []}, {DevelopmentCookie: []}]
+      parameters:
+        - name: after
+          in: query
+          schema: *id002
+      responses:
+        '200': {description: Conversation IDs, titles, creation and update times, and saved selection.}
+        '401': {description: Authentication required}
+    post:
+      summary: Create an empty owned conversation
+      security: [{SessionCookie: []}, {DevelopmentCookie: []}]
+      responses:
+        '201': {description: Conversation created}
+        '401': {description: Authentication required}
+  /ai/conversations/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: *id002
+    get:
+      summary: Read a conversation and its ordered messages
+      security: [{SessionCookie: []}, {DevelopmentCookie: []}]
+      responses:
+        '200': {description: Conversation, messages, model status, and stored source attribution.}
+        '404': {description: Conversation unavailable}
+    delete:
+      summary: Delete a conversation and its messages
+      security: [{SessionCookie: []}, {DevelopmentCookie: []}]
+      responses:
+        '204': {description: Conversation deleted}
+        '404': {description: Conversation unavailable}
+        '409': {description: A response is actively streaming}
+  /ai/conversations/{id}/stream:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: *id002
+    post:
+      summary: Stream and persist a new response or regenerate the most recent reply
+      description: Send a unique requestId and either text or retryMessageId. Browser disconnection stops the provider request and retains partial text.
+      security: [{SessionCookie: []}, {DevelopmentCookie: []}]
+      requestBody: *workspaceAIRequest
+      responses:
+        '200':
+          description: SSE start, context, delta, and done events. The final message includes its completion state.
+          content:
+            text/event-stream:
+              schema: {type: string}
+        '403': {description: Provider access unavailable}
+        '404': {description: Conversation or provider unavailable}
+        '409': {description: Active response, duplicate request, or changed conversation}
+        '422': {description: Invalid conversation request}
   /search:
     get:
       summary: Search active notes by identifier, title, Markdown, and tag name

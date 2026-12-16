@@ -45,6 +45,7 @@ interface Props {
   entry: Entry
   account: string
   appearance: Appearance
+  initialNodeId?: string
   notes: Live<'notes'>[]
   tags: Live<'tags'>[]
   save: (graph: KnowledgeGraph, base: number) => Promise<void>
@@ -58,7 +59,7 @@ export function KnowledgeGraphEditor(props: Props) {
   return <ReactFlowProvider><Canvas {...props} /></ReactFlowProvider>
 }
 
-function Canvas({ entry, account, appearance, notes, tags, save, createNote, openNote, duplicate, remove, back }: Props) {
+function Canvas({ entry, account, appearance, initialNodeId, notes, tags, save, createNote, openNote, duplicate, remove, back }: Props) {
   const viewport = useReactFlow<CanvasNode, Edge>()
   const canvasHost = useRef<HTMLDivElement>(null)
   const head = useRef(entry)
@@ -67,8 +68,11 @@ function Canvas({ entry, account, appearance, notes, tags, save, createNote, ope
   const redo = useRef<{ before: KnowledgeGraph; after: KnowledgeGraph }[]>([])
   const [, updateHistory] = useState(0)
   const [nodes, setNodes] = useState(() => flowNodes(entry.data))
-  const [focus, setFocus] = useState('')
-  const [panel, setPanel] = useState<Selection | null>(null)
+  const [focus, setFocus] = useState(initialNodeId ?? '')
+  const [panel, setPanel] = useState<Selection | null>(() => {
+    const node = entry.data.nodes.find(item => item.id === initialNodeId)
+    return node ? { kind: 'node', entry, node } : null
+  })
   const [query, setQuery] = useState('')
   const [type, setType] = useState('')
   const [group, setGroup] = useState('')
@@ -251,6 +255,7 @@ function Canvas({ entry, account, appearance, notes, tags, save, createNote, ope
         <ReactFlow nodes={nodes.map(node => ({ ...node, selected: node.id === focus, hidden: !visible.has(node.id) }))} edges={edges}
           nodeTypes={customNodes} defaultViewport={entry.data.viewport}
           onInit={instance => requestAnimationFrame(() => {
+            if (initialNodeId) { centerNode(initialNodeId); return }
             const fitted = fitGraph(head.current.data)
             if (fitted) void instance.setViewport(fitted)
           })} minZoom={.15} maxZoom={4} deleteKeyCode={null}

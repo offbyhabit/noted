@@ -1,5 +1,10 @@
 # Changelog
 
+## M7 · Local AI workspace and Context Playground
+
+- Added cancellable streaming conversations with persistent history, alternate responses, source attribution, and saving a reply as a Markdown note.
+- Added retrieval controls, prompt and JSON previews, directed graph paths, exports, and local model comparison in the Context Playground.
+
 ## M6 · Hybrid knowledge retrieval
 
 - Added session-scoped retrieval combining exact matches, BM25, local vectors, typed graph expansion, and attributed Markdown context.

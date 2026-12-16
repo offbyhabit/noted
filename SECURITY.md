@@ -35,3 +35,9 @@ The `create-user` operator command requires filesystem access to the existing da
 ## Knowledge retrieval
 
 Workspace retrieval uses an authenticated session and the same-origin write header. Explicit source identifiers are checked inside the account. Semantic selection, graph expansion, and final materialization use owner-scoped PostgreSQL queries. Deleted and archived notes are excluded. Graph relationship paths are drawn from the authorized revision, and node instructions are excluded from the retrieval context. The server returns query excerpts as untrusted Markdown. Future model callers must preserve that distinction when building messages. Queries are sent only to the selected local embedding model under the existing provider destination policy. The endpoint returns no provider credentials and has bounded request, candidate, concurrency, time, and context sizes.
+
+## Local AI workspace
+
+Conversation routes use authenticated workspace ownership checks. Generating or comparing responses also requires Local AI administrator access and an account-owned provider. The server validates any alternate model against local discovery and aborts a planned call if saved provider settings have changed. System instructions are separate from the JSON-encoded question and untrusted context. Chat requests grant models no tools, filesystem access, or independent knowledge permissions. The Context Inspector uses verified retrieval references rather than interpreting generated text as citations.
+
+Generated responses and questions persist in the same PostgreSQL database as notes. A generated response or a saved Markdown note can contain text from its sources and remains separately deletable. Historical retrieval records store references and scores with excerpt text omitted. Active conversation content is included in account exports and protected backups. No conversation data is sent to a provider until a user initiates generation or comparison.

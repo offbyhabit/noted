@@ -23,7 +23,7 @@ import (
 var migrations embed.FS
 
 // SchemaVersion is the latest PostgreSQL migration bundled with this build.
-const SchemaVersion = 4
+const SchemaVersion = 5
 
 // Version 5 adds conversation and message tables independently of existing
 // workspace, retrieval, and indexing data.
