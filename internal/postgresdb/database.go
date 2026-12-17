@@ -25,9 +25,9 @@ var migrations embed.FS
 // SchemaVersion is the latest PostgreSQL migration bundled with this build.
 const SchemaVersion = 6
 
-// Version 6 adds an account recovery table independently of existing
-// credentials, conversations, and workspace data.
-const maximumCompatibleSchemaVersion = 6
+// Version 7 adds scoped API token tables alongside the existing workspace,
+// credentials, and recovery data.
+const maximumCompatibleSchemaVersion = 7
 
 type Config struct {
 	URL          string
