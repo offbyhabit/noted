@@ -427,6 +427,11 @@ components:
       in: header
       name: X-Noted-Request
       description: Send the value 1. Browsers must use the configured origin.
+    KnowledgeBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: Opaque noted API token
+      description: Create a token with explicit permissions and sources in workspace Settings. Tokens are displayed only once.
 paths:
   /notes/{id}/share:
     parameters:
@@ -1605,7 +1610,7 @@ paths:
           in: header
           required: true
           schema: {type: string, const: '1'}
-      requestBody:
+      requestBody: &knowledgeRetrievalRequest
         required: true
         content:
           application/json:
@@ -1644,7 +1649,7 @@ paths:
                     minScore: {type: number, minimum: 0, maximum: 1, default: 0}
                     contextTokens: {type: integer, minimum: 64, maximum: 8192, default: 2400}
       responses:
-        '200':
+        '200': &knowledgeRetrievalResult
           description: Ranked sources with revision and path provenance, plus retrieval measurements.
           content:
             application/json:
@@ -1750,7 +1755,7 @@ paths:
                 requestId: *id002
                 retryMessageId: *id002
       responses:
-        '200':
+        '200': &knowledgePromptResult
           description: Context, actual role and content messages, and optional resolved model and budget.
           content:
             application/json:
@@ -1843,6 +1848,187 @@ paths:
         '404': {description: Conversation or provider unavailable}
         '409': {description: Active response, duplicate request, or changed conversation}
         '422': {description: Invalid conversation request}
+  /account/api-tokens:
+    get:
+      summary: List account-issued API tokens without credentials
+      security: [{SessionCookie: []}, {DevelopmentCookie: []}]
+      responses:
+        '200':
+          description: Token metadata including expirations and last-used times.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: &apiTokenMetadata
+                  type: object
+                  properties:
+                    id: *id002
+                    name: *id001
+                    scopes: &knowledgePermissions
+                      type: array
+                      minItems: 1
+                      maxItems: 2
+                      uniqueItems: true
+                      items: {type: string, enum: ['knowledge:read', 'ai:chat']}
+                    grants: *knowledgeScope
+                    createdAt: *id003
+                    expiresAt: *id003
+                    revokedAt: *id003
+                    lastUsedAt: *id003
+        '401': {description: Workspace session required}
+    post:
+      summary: Issue a scoped API token and display its secret once
+      security: [{SessionCookie: [], SameOriginRequest: []}, {DevelopmentCookie: [], SameOriginRequest: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, scopes, expiresDays]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 100}
+                scopes: *knowledgePermissions
+                grants: *knowledgeScope
+                expiresDays: {type: integer, minimum: 1, maximum: 365}
+      responses:
+        '201':
+          description: Token metadata and one-time secret.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - *apiTokenMetadata
+                  - type: object
+                    properties:
+                      secret: {type: string, pattern: '^ntk_[A-Za-z0-9_-]{43}$'}
+        '401': {description: Workspace session required}
+        '403': {description: Missing request-origin protection or chat administration permission}
+        '404': {description: A grant names an unavailable source}
+        '409': {description: Account token cap reached}
+        '422': {description: Invalid permissions or missing explicit sources for knowledge access}
+  /account/api-tokens/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: *id002}
+    delete:
+      summary: Revoke an account-issued API token
+      security: [{SessionCookie: [], SameOriginRequest: []}, {DevelopmentCookie: [], SameOriginRequest: []}]
+      responses:
+        '204': {description: Token revoked}
+        '401': {description: Workspace session required}
+        '403': {description: Invalid request origin}
+        '404': {description: Token unavailable}
+  /knowledge/graphs:
+    get:
+      summary: List graphs explicitly granted to the token
+      security: [{KnowledgeBearer: []}]
+      responses:
+        '200':
+          description: Graph metadata for the authorized scope.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: *id002
+                    title: *id001
+                    description: *id001
+                    revision: *id003
+                    updatedAt: *id003
+        '401': &knowledgeUnauthorized {description: Missing, expired, invalid, or revoked bearer token}
+        '403': &knowledgeForbidden {description: The token does not have the required permission}
+        '429': &knowledgeLimited {description: Knowledge API rate limit reached. The server returns Retry-After.}
+  /knowledge/graphs/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: *id002}
+    get:
+      summary: Read one explicitly granted graph and its current revision
+      security: [{KnowledgeBearer: []}]
+      responses:
+        '200':
+          description: Authorized graph record.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Record'}
+        '401': *knowledgeUnauthorized
+        '403': *knowledgeForbidden
+        '404': &knowledgeMissing {description: Requested resource is outside the authorized scope or unavailable}
+        '429': *knowledgeLimited
+  /knowledge/search:
+    post:
+      summary: Search granted sources using native lexical ranking
+      security: [{KnowledgeBearer: []}]
+      requestBody: *knowledgeRetrievalRequest
+      responses: &knowledgeQueryResponses
+        '200': *knowledgeRetrievalResult
+        '401': *knowledgeUnauthorized
+        '403': *knowledgeForbidden
+        '404': *knowledgeMissing
+        '413': {description: Request is too large}
+        '422': {description: Invalid search or retrieval constraints}
+        '429': *knowledgeLimited
+        '503': {description: Retrieval capacity unavailable}
+        '504': {description: Retrieval timed out}
+  /knowledge/retrieve:
+    post:
+      summary: Retrieve attributable excerpts with optional hybrid ranking and graph expansion
+      security: [{KnowledgeBearer: []}]
+      requestBody: *knowledgeRetrievalRequest
+      responses: *knowledgeQueryResponses
+  /knowledge/context:
+    post:
+      summary: Build actual structured prompt messages for the granted sources
+      security: [{KnowledgeBearer: []}]
+      requestBody: *knowledgeRetrievalRequest
+      responses:
+        '200': *knowledgePromptResult
+        '401': *knowledgeUnauthorized
+        '403': *knowledgeForbidden
+        '404': *knowledgeMissing
+        '422': {description: Invalid retrieval constraints}
+        '429': *knowledgeLimited
+  /ai/chat:
+    post:
+      summary: Generate a stateless reply with an account-owned local model
+      description: Requires ai:chat. The useKnowledge option also requires knowledge:read. Stream mode emits preview, delta, done, and error events.
+      security: [{KnowledgeBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text, providerId]
+              properties:
+                text: {type: string, maxLength: 8192}
+                providerId: *id002
+                model: {type: string, maxLength: 200}
+                useKnowledge: *id004
+                scope: *knowledgeScope
+                config: *retrievalConfig
+                stream: {type: boolean, default: false}
+      responses:
+        '200':
+          description: Model response, timing, optional usage and context, or server-sent events.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  text: *id001
+                  report: {type: object}
+                  context: {type: object}
+            text/event-stream:
+              schema: {type: string}
+        '401': *knowledgeUnauthorized
+        '403': *knowledgeForbidden
+        '404': *knowledgeMissing
+        '422': {description: Invalid selected model, source scope, or prompt budget}
+        '429': *knowledgeLimited
+        '502': {description: Provider could not complete the request}
+        '504': {description: Provider timed out}
   /search:
     get:
       summary: Search active notes by identifier, title, Markdown, and tag name

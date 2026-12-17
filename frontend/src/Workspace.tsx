@@ -21,6 +21,7 @@ const LocalProviders = lazy(() => import('./ProviderSettings').then(module => ({
 const GraphEditor = lazy(() => import('./KnowledgeGraphEditor').then(module => ({ default: module.KnowledgeGraphEditor })))
 const LocalAI = lazy(() => import('./AIWorkspace').then(module => ({ default: module.AIWorkspace })))
 const Playground = lazy(() => import('./ContextPlayground').then(module => ({ default: module.ContextPlayground })))
+const Tokens = lazy(() => import('./TokenSettings').then(module => ({ default: module.TokenSettings })))
 type View = 'graphs' | 'shared' | 'all' | 'favorites' | 'recent' | 'archived' | 'trash' | 'maps' | 'settings' | 'ai' | 'playground' | `folder:${string}` | `tag:${string}`
 type Prompt = { title: string; label?: string; value?: string; text?: string; confirmLabel?: string; action: (value: string) => void; destructive?: boolean }
 const navigation = [
@@ -68,7 +69,7 @@ export function Workspace({ user, update, leave, expired, graphsEnabled }: { use
   const [shareNote, setShareNote] = useState<Live<'notes'> | null>(null)
   const [browseRequest, setBrowseRequest] = useState(0)
   const [notice, setNotice] = useState('')
-  const [settings, setSettings] = useState<'appearance' | 'account' | 'search' | 'providers'>('appearance')
+  const [settings, setSettings] = useState<'appearance' | 'account' | 'search' | 'providers' | 'tokens'>('appearance')
   const [localAI, setLocalAI] = useState<LocalAIConfig | null>(null)
   useEffect(() => {
     const controller = new AbortController()
@@ -354,9 +355,10 @@ export function Workspace({ user, update, leave, expired, graphsEnabled }: { use
     <div className="workspace-main" id="workspace-main" tabIndex={-1}>
       <header className="workspace-top"><button className="icon-btn open-sidebar" aria-label="Open navigation" onClick={() => { if (innerWidth <= 780) setMobileNav(true); else toggleNavigation() }}><PanelLeft size={19} /></button>{!aiPage && <button type="button" className="icon-btn open-explorer" title="Show note explorer" aria-label="Show note explorer" onClick={toggleExplorer}><PanelLeftOpen size={17} /></button>}<div className="mobile-brand"><Logo /></div><span className="workspace-location">{settingsPage ? 'Settings' : viewTitle}</span>
         <button className="icon-btn mobile-search" aria-label="Search and commands" onClick={() => setPalette(true)}><Search size={19} /></button><button className="icon-btn mobile-sync" title={state.status} aria-label={state.status} onClick={() => setConflicts(true)}><StatusIcon size={18} /></button></header>
-      {!state.ready ? <Empty icon={Cloud} title="Opening your workspace…" /> : settingsPage ? <div className="settings-page"><h1>Settings</h1><div className="settings-tabs" role="group" aria-label="Settings section"><button aria-pressed={settings === 'appearance'} onClick={() => setSettings('appearance')}>Appearance</button><button aria-pressed={settings === 'account'} onClick={() => setSettings('account')}>Account</button><button aria-pressed={settings === 'search'} onClick={() => setSettings('search')}>Search</button>{localAI?.manage && <button aria-pressed={settings === 'providers'} onClick={() => setSettings('providers')}>Local AI</button>}</div>
+      {!state.ready ? <Empty icon={Cloud} title="Opening your workspace…" /> : settingsPage ? <div className="settings-page"><h1>Settings</h1><div className="settings-tabs" role="group" aria-label="Settings section"><button aria-pressed={settings === 'appearance'} onClick={() => setSettings('appearance')}>Appearance</button><button aria-pressed={settings === 'account'} onClick={() => setSettings('account')}>Account</button><button aria-pressed={settings === 'search'} onClick={() => setSettings('search')}>Search</button><button aria-pressed={settings === 'tokens'} onClick={() => setSettings('tokens')}>API tokens</button>{localAI?.manage && <button aria-pressed={settings === 'providers'} onClick={() => setSettings('providers')}>Local AI</button>}</div>
         {settings === 'appearance' ? <AppearanceSettings value={appearance} local={localAppearance} saveLocal={saveLocalAppearance} save={(value: Appearance) => quietly('settings', 'appearance', value)} /> : settings === 'search' ? <SearchDiagnostics key={user.id} account={user.id} />
         : settings === 'providers' && localAI?.manage ? <Suspense fallback={<Empty icon={Cloud} title="Loading local providers…" />}><LocalProviders key={user.id} account={user.id} config={localAI} /></Suspense>
+        : settings === 'tokens' ? <Suspense fallback={<Empty icon={Cloud} title="Loading API tokens…" />}><Tokens key={user.id} account={user.id} options={assistantProps.options} canChat={!!localAI?.manage} /></Suspense>
         : <Account user={user} update={update} leave={leave} pending={state.pending} localExport={() => client.localExport()} clearLocal={() => client.clearLocal()} />}</div>
         : aiPage ? <Suspense fallback={<Empty icon={CircuitBoard} title="Opening local AI…" />}>
           {view === 'ai' ? <LocalAI key={user.id} {...assistantProps} onSave={(title, markdown) => { newWorkspaceNote(title, markdown); setNotice('Response saved as a Markdown note.') }} />

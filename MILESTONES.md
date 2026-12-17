@@ -171,6 +171,15 @@ Latency percentiles use up to 4,096 observations per operation, with every eight
 - Production delivery uses the relay configured in Silicon. The TLS SMTP protocol and end-to-end workflow were verified against test fixtures. Production mail depends on operator relay configuration.
 - Exact release [`fc20722266f2abc10994ea253fdadf1fa8b696ac`](https://github.com/offbyhabit/noted/commit/fc20722266f2abc10994ea253fdadf1fa8b696ac) passed [GitHub Actions](https://github.com/offbyhabit/noted/actions/runs/49925155962), including all 13 browser scenarios, Compose and container restore, dependency and secret scans, and image security checks. The push triggered [Silicon deployment](https://offbyhabit.net/deployments/6089de5b-6b7d-4854-bffb-7ee0b705d7d5). The running container matched the exact SHA and reported Healthy. PostgreSQL reported clean version 6. Production smoke verified the disabled-state reset page and API, ordinary authenticated sign-in, notes, synchronization, graphs, and the Context Playground.
 
+## M8 · Scoped Knowledge API
+
+**Locally verified.** Schema 7 stores hashed bearer tokens with explicit grants, scopes, expirations, revocation, and last-used times. Settings creates and revokes tokens and displays a new secret once. The versioned API supports graph reads, lexical search, attributed hybrid retrieval, prompt construction, and cancellable local inference. Token grants restrict both candidate selection and final source resolution.
+
+- PostgreSQL and authenticated HTTP tests passed for foreign-account and same-account source isolation, nested folders and graph links, token expiry and revocation, hashed storage, read and inference permissions, request limits, usage, stateless JSON chat, SSE, and interruption of a revoked stream. The browser tests create a restricted token, call the API, check recent usage, and revoke it. Inspected desktop dark and mobile light captures. Go tests, race detection, vet, govulncheck, TypeScript, six frontend unit tests, npm audit, production build, and all 13 Chromium scenarios passed.
+- The compatibility build [`61804e7493a7b02c5c6c7962b96707bc3b6ffd5c`](https://github.com/offbyhabit/noted/commit/61804e7493a7b02c5c6c7962b96707bc3b6ffd5c) passed [GitHub Actions](https://github.com/offbyhabit/noted/actions/runs/50002886682) and reached [Healthy in Silicon](https://offbyhabit.net/deployments/4a7ca505-5541-40f7-b588-33e8b102772b).
+- A production dump restored to clean schema 6 in isolation. The upgrade preserved core account and workspace fingerprints. An issued token and its permitted note survived an application rollback on schema 7. The compatible build wrote a note and graph. M8 resumed, verified both writes and used the original token to retrieve only its authorized note.
+- The external API contract and cURL, Go, and JavaScript examples are in [Knowledge API](KNOWLEDGE_API.md). Production model calls require an approved local provider.
+
 ## Later milestones
 
-M8 and M9 are queued in [ROADMAP.md](ROADMAP.md).
+M9 is queued in [ROADMAP.md](ROADMAP.md).

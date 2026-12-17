@@ -78,8 +78,8 @@ function folderChoices(folders: Options['folders']) {
   return result
 }
 
-export function ScopeControls({ options, selection, onChange, disabled }: {
-  options: Options; selection: Selection; onChange: (selection: Selection) => void; disabled?: boolean;
+export function ScopeControls({ options, selection, onChange, disabled, grants = false }: {
+  options: Options; selection: Selection; onChange: (selection: Selection) => void; disabled?: boolean; grants?: boolean;
 }) {
   const [term, setTerm] = useState('')
   const filterId = useId()
@@ -97,15 +97,15 @@ export function ScopeControls({ options, selection, onChange, disabled }: {
     </label>)}{!list.length && <small className="muted">No matching items</small>}</div>
   }
   function change<K extends keyof Scope>(key: K, value: Scope[K]) { onChange({ ...selection, scope: { ...settings, [key]: value } }) }
-  return <details className="ai-details ai-scope"><summary><BookOpen size={16} /><span>Knowledge sources</span><small>{count ? `${count} selected` : selection.useKnowledge ? 'Workspace' : 'Off'}</small><ChevronDown size={15} /></summary>
+  return <details className="ai-details ai-scope" open={grants ? true : undefined}><summary><BookOpen size={16} /><span>{grants ? 'Authorized sources' : 'Knowledge sources'}</span><small>{count ? `${count} selected` : grants ? 'None' : selection.useKnowledge ? 'Workspace' : 'Off'}</small><ChevronDown size={15} /></summary>
     <div className="ai-scope-body">
-      <label className="ai-checkbox"><input type="checkbox" checked={selection.useKnowledge} disabled={disabled} onChange={event => onChange({ ...selection, useKnowledge: event.target.checked })} /> Use workspace knowledge</label>
+      {!grants && <label className="ai-checkbox"><input type="checkbox" checked={selection.useKnowledge} disabled={disabled} onChange={event => onChange({ ...selection, useKnowledge: event.target.checked })} /> Use workspace knowledge</label>}
       {selection.useKnowledge && <>
         {options.graphs.length > 0 && <fieldset><legend>Knowledge graphs</legend>{choices('graphIds', options.graphs.map(item => ({ id: item.id, text: item.data.title })), 8)}</fieldset>}
         {options.folders.length > 0 && <fieldset><legend>Notebooks and subfolders</legend>{choices('folderIds', folderChoices(options.folders), 16)}</fieldset>}
         <fieldset><legend>Notes</legend><label className="visually-hidden" htmlFor={filterId}>Filter notes for context</label><input id={filterId} type="search" value={term} placeholder="Filter notes" onChange={event => setTerm(event.target.value)} />
           {choices('noteIds', notes.map(item => ({ id: item.id, text: item.data.title })), 64)}</fieldset>
-        {options.tags.length > 0 && <label>Filter by tag<select value={settings.tagId ?? ''} onChange={event => change('tagId', event.target.value || undefined)} disabled={disabled}><option value="">Any tag</option>{options.tags.map(item => <option key={item.id} value={item.id}>{item.data.name}</option>)}</select></label>}
+        {!grants && options.tags.length > 0 && <label>Filter by tag<select value={settings.tagId ?? ''} onChange={event => change('tagId', event.target.value || undefined)} disabled={disabled}><option value="">Any tag</option>{options.tags.map(item => <option key={item.id} value={item.id}>{item.data.name}</option>)}</select></label>}
         {count > 0 && <button className="btn subtle small" type="button" disabled={disabled} onClick={() => onChange({ ...selection, scope: {} })}>Clear selection</button>}
       </>}
     </div>

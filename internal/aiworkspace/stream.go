@@ -156,7 +156,7 @@ func (s *Service) runTurn(ctx context.Context, owner, id string, current turn, e
 	err := emit("start", map[string]any{"user": current.user, "assistant": answer})
 	if err == nil {
 		var preview Preview
-		preview, err = s.buildPrompt(ctx, owner, current.request.Text, current.request.Selection, current.plan, current.history)
+		preview, err = s.buildPrompt(ctx, owner, current.request.Text, current.request.Selection, current.plan, current.history, nil)
 		if err == nil {
 			answer.Context = attribution(preview.Context)
 			err = emit("context", answer.Context)
@@ -203,6 +203,14 @@ func (s *Service) runTurn(ctx context.Context, owner, id string, current turn, e
 }
 
 func (s *Service) Compare(ctx context.Context, owner string, request Request, emit Emit) error {
+	return s.compare(ctx, owner, request, emit, nil)
+}
+
+func (s *Service) CompareScoped(ctx context.Context, owner string, request Request, emit Emit, grant retrieval.Scope) error {
+	return s.compare(ctx, owner, request, emit, &grant)
+}
+
+func (s *Service) compare(ctx context.Context, owner string, request Request, emit Emit, grant *retrieval.Scope) error {
 	if !validText(strings.TrimSpace(request.Text)) {
 		return ErrInput
 	}
@@ -210,7 +218,7 @@ func (s *Service) Compare(ctx context.Context, owner string, request Request, em
 	if err != nil {
 		return err
 	}
-	preview, err := s.buildPrompt(ctx, owner, strings.TrimSpace(request.Text), request.Selection, plan, nil)
+	preview, err := s.buildPrompt(ctx, owner, strings.TrimSpace(request.Text), request.Selection, plan, nil, grant)
 	if err != nil {
 		return err
 	}

@@ -15,6 +15,7 @@ type workspace struct {
 	notes   map[string]bool // nil permits all notes in the allowed folders
 	folders map[string]bool
 	tag     string
+	permit  func(string, string) bool
 }
 
 func readScope(ctx context.Context, tx *sql.Tx, owner string, scope Scope, enableGraphs bool) (workspace, error) {
@@ -72,16 +73,10 @@ func readScope(ctx context.Context, tx *sql.Tx, owner string, scope Scope, enabl
 		if len(roots) != len(scope.Folders) {
 			return w, ErrScope
 		}
-		ids, err := readIDs(ctx, tx, `WITH RECURSIVE tree(id) AS (
-			SELECT unnest($2::uuid[]) UNION SELECT f.id FROM folders f JOIN tree t ON t.id=f.parent_id WHERE f.owner=$1
-		) SELECT id FROM tree LIMIT $3`, owner, roots, maxNestedFolders+1)
+		w.folders, err = folderTree(ctx, tx, owner, roots)
 		if err != nil {
 			return w, err
 		}
-		if len(ids) > maxNestedFolders {
-			return w, ErrInput
-		}
-		w.folders = idSet(ids)
 	}
 	return w, nil
 }
@@ -112,7 +107,20 @@ func idSet(ids []string) map[string]bool {
 }
 
 func (w workspace) allowNote(id, folder string) bool {
-	return (w.notes == nil || w.notes[id]) && (w.folders == nil || w.folders[folder])
+	return (w.notes == nil || w.notes[id]) && (w.folders == nil || w.folders[folder]) && (w.permit == nil || w.permit(id, folder))
 }
 
 func (w workspace) allowsTag(tags []string) bool { return w.tag == "" || slices.Contains(tags, w.tag) }
+
+func folderTree(ctx context.Context, tx *sql.Tx, owner string, roots []string) (map[string]bool, error) {
+	ids, err := readIDs(ctx, tx, `WITH RECURSIVE tree(id) AS (
+		SELECT unnest($2::uuid[]) UNION SELECT f.id FROM folders f JOIN tree t ON t.id=f.parent_id WHERE f.owner=$1
+	) SELECT id FROM tree LIMIT $3`, owner, roots, maxNestedFolders+1)
+	if err != nil {
+		return nil, err
+	}
+	if len(ids) > maxNestedFolders {
+		return nil, ErrInput
+	}
+	return idSet(ids), nil
+}

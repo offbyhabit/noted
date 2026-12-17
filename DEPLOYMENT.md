@@ -192,6 +192,10 @@ Redeploy the noted. app with these environment values and visit **Forgot passwor
 
 The PostgreSQL `password_recoveries` table stores temporary digests and limits. Expired entries are removed automatically. No plaintext codes are stored in PostgreSQL or written to application logs. The existing PostgreSQL volume and backup procedure continue to apply. Clean version 6 can be used by [the compatibility build](https://github.com/offbyhabit/noted/commit/f1590410fc59c20914fb259c3a8a3b00b70092b4). Rotating the recovery key invalidates active codes.
 
+## Deploy scoped Knowledge API access
+
+Schema 7 adds `knowledge_api_tokens` to the same PostgreSQL database. Token management is available to signed-in owners under **Settings → API tokens**. The service adds no ports or services. Keep HTTPS and the standard SSE reverse proxy settings in place. The compatibility image accepts the additive schema and preserves tokens during an application rollback. [Compatibility release](https://github.com/offbyhabit/noted/commit/61804e7493a7b02c5c6c7962b96707bc3b6ffd5c).
+
 ## Back up and restore PostgreSQL
 
 Use a protected PostgreSQL service profile or password file for the operator role. Keep dumps off the active database volume. Restore to a separate database to check each recovery procedure before replacing production.

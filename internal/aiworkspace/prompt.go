@@ -32,6 +32,14 @@ func (s *Service) providerPlan(ctx context.Context, owner string, selection Sele
 }
 
 func (s *Service) Preview(ctx context.Context, owner string, request Request) (Preview, error) {
+	return s.preview(ctx, owner, request, nil)
+}
+
+func (s *Service) PreviewScoped(ctx context.Context, owner string, request Request, grant retrieval.Scope) (Preview, error) {
+	return s.preview(ctx, owner, request, &grant)
+}
+
+func (s *Service) preview(ctx context.Context, owner string, request Request, grant *retrieval.Scope) (Preview, error) {
 	text := strings.TrimSpace(request.Text)
 	if !validText(text) {
 		return Preview{}, ErrInput
@@ -44,10 +52,10 @@ func (s *Service) Preview(ctx context.Context, owner string, request Request) (P
 			return Preview{}, err
 		}
 	}
-	return s.buildPrompt(ctx, owner, text, request.Selection, plan, nil)
+	return s.buildPrompt(ctx, owner, text, request.Selection, plan, nil, grant)
 }
 
-func (s *Service) buildPrompt(ctx context.Context, owner, question string, selection Selection, plan localai.ChatPlan, history []localai.Message) (Preview, error) {
+func (s *Service) buildPrompt(ctx context.Context, owner, question string, selection Selection, plan localai.ChatPlan, history []localai.Message, grant *retrieval.Scope) (Preview, error) {
 	result := retrieval.Result{Sources: []retrieval.Source{}}
 	encodedQuestion, err := json.Marshal(question)
 	if err != nil {
@@ -83,7 +91,12 @@ func (s *Service) buildPrompt(ctx context.Context, owner, question string, selec
 			}
 			query = strings.TrimSpace(query[:end])
 		}
-		result, err = s.retriever.Retrieve(ctx, owner, retrieval.Request{Query: query, Scope: selection.Scope, Config: selection.Config})
+		input := retrieval.Request{Query: query, Scope: selection.Scope, Config: selection.Config}
+		if grant == nil {
+			result, err = s.retriever.Retrieve(ctx, owner, input)
+		} else {
+			result, err = s.retriever.RetrieveScoped(ctx, owner, input, *grant)
+		}
 		if err != nil {
 			return Preview{}, err
 		}

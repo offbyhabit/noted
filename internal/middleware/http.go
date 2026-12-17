@@ -85,6 +85,8 @@ type window struct {
 }
 type Limiter struct {
 	Trusted []*net.IPNet
+	PerIP   int
+	Global  int
 	mu      sync.Mutex
 	entries map[string]window
 	global  window
@@ -130,7 +132,14 @@ func (l *Limiter) Allow(r *http.Request) bool {
 	if !now.Before(l.global.expires) {
 		l.global = window{expires: now.Add(time.Minute)}
 	}
-	if l.global.count >= 80 {
+	global, perIP := l.Global, l.PerIP
+	if global == 0 {
+		global = 80
+	}
+	if perIP == 0 {
+		perIP = 12
+	}
+	if l.global.count >= global {
 		return false
 	}
 	for key, entry := range l.entries {
@@ -140,7 +149,7 @@ func (l *Limiter) Allow(r *http.Request) bool {
 	}
 	key := l.ip(r)
 	entry := l.entries[key]
-	if entry.count >= 12 {
+	if entry.count >= perIP {
 		return false
 	}
 	if entry.count == 0 {

@@ -23,7 +23,7 @@ import (
 var migrations embed.FS
 
 // SchemaVersion is the latest PostgreSQL migration bundled with this build.
-const SchemaVersion = 6
+const SchemaVersion = 7
 
 // Version 7 adds scoped API token tables alongside the existing workspace,
 // credentials, and recovery data.

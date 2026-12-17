@@ -16,6 +16,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"noted/internal/aiworkspace"
+	"noted/internal/apitokens"
 	"noted/internal/auth"
 	"noted/internal/folders"
 	"noted/internal/indexing"
@@ -55,6 +56,7 @@ type Server struct {
 	indexer   *indexing.Service
 	retriever *retrieval.Service
 	ai        *aiworkspace.Service
+	tokens    *apitokens.Service
 	recovery  *recovery.Service
 	shares    shares.Store
 	presence  shares.Presence
@@ -63,6 +65,7 @@ type Server struct {
 	limiter   middleware.Limiter
 	resetSend middleware.Limiter
 	resetCode middleware.Limiter
+	tokenRate middleware.Limiter
 	hashSlots chan struct{}
 	dummyHash string
 	log       *slog.Logger
@@ -92,6 +95,7 @@ func New(ctx context.Context, db *postgresdb.Database, assets fs.FS, cfg Config,
 		s.limiter.Trusted = append(s.limiter.Trusted, network)
 	}
 	s.resetSend.Trusted, s.resetCode.Trusted = s.limiter.Trusted, s.limiter.Trusted
+	s.tokenRate = middleware.Limiter{Trusted: s.limiter.Trusted, PerIP: 240, Global: 1800}
 	s.recovery, err = recovery.New(db.DB, cfg.Recovery, cfg.PublicURL, log)
 	cfg.Recovery = recovery.Config{}
 	s.config.Recovery = recovery.Config{}
@@ -113,6 +117,7 @@ func New(ctx context.Context, db *postgresdb.Database, assets fs.FS, cfg Config,
 	s.searcher = search.New(db.DB, cfg.Search)
 	s.retriever = retrieval.New(db.DB, s.searcher, s.indexer, !cfg.DisableKnowledgeGraphs)
 	s.ai = aiworkspace.New(db.DB, s.retriever, s.localAI)
+	s.tokens = apitokens.New(db.DB, !cfg.DisableKnowledgeGraphs, log)
 	go s.searcher.Run(ctx)
 	r := chi.NewRouter()
 	r.Use(func(next http.Handler) http.Handler { return middleware.Headers(s.secure, next) })
@@ -127,83 +132,89 @@ func New(ctx context.Context, db *postgresdb.Database, assets fs.FS, cfg Config,
 		}
 		middleware.JSON(w, 200, map[string]bool{"ok": true})
 	})
-	r.Route("/api/v1", func(r chi.Router) {
-		r.Use(func(next http.Handler) http.Handler { return middleware.API(cfg.PublicURL, next) })
-		r.NotFound(func(w http.ResponseWriter, _ *http.Request) { middleware.Error(w, 404, "Endpoint not found.") })
-		r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) { middleware.Error(w, 405, "Method not allowed.") })
-		r.Get("/openapi.yaml", func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "application/yaml")
-			w.Write(openAPI)
-		})
-		r.Get("/auth/session", func(w http.ResponseWriter, r *http.Request) {
-			identity, err := sessions.Lookup(r.Context(), db, s.token(r))
-			if errors.Is(err, sql.ErrNoRows) {
-				middleware.JSON(w, 200, nil)
-				return
+	r.Route("/api/v1", func(api chi.Router) {
+		s.externalKnowledgeRoutes(api)
+		api.Group(func(r chi.Router) {
+			r.Use(func(next http.Handler) http.Handler { return middleware.API(cfg.PublicURL, next) })
+			r.NotFound(func(w http.ResponseWriter, _ *http.Request) { middleware.Error(w, 404, "Endpoint not found.") })
+			r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) { middleware.Error(w, 405, "Method not allowed.") })
+			r.Get("/openapi.yaml", func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/yaml")
+				w.Write(openAPI)
+			})
+			r.Get("/auth/session", func(w http.ResponseWriter, r *http.Request) {
+				identity, err := sessions.Lookup(r.Context(), db, s.token(r))
+				if errors.Is(err, sql.ErrNoRows) {
+					middleware.JSON(w, 200, nil)
+					return
+				}
+				if err != nil {
+					s.fail(w, err)
+					return
+				}
+				middleware.JSON(w, 200, identity.User)
+			})
+			r.Get("/auth/config", func(w http.ResponseWriter, _ *http.Request) {
+				middleware.JSON(w, 200, map[string]bool{"registration": cfg.Registration, "knowledgeGraphs": !cfg.DisableKnowledgeGraphs, "passwordRecovery": s.recovery != nil})
+			})
+			r.Post("/auth/register", s.authenticate(true))
+			r.Post("/auth/login", s.authenticate(false))
+			r.Post("/auth/password-reset/request", s.requestPasswordReset)
+			r.Post("/auth/password-reset/confirm", s.confirmPasswordReset)
+			r.Post("/auth/logout", s.protected(s.logout))
+			r.Get("/auth/me", s.protected(func(w http.ResponseWriter, _ *http.Request, i sessions.Identity) { middleware.JSON(w, 200, i.User) }))
+			r.Patch("/account", s.protected(s.updateProfile))
+			r.Delete("/account", s.protected(s.deleteAccount))
+			r.Post("/account/password", s.protected(s.password))
+			r.Get("/account/export", s.protected(s.exportAccount))
+			r.Get("/sessions", s.protected(s.listSessions))
+			r.Delete("/sessions", s.protected(s.revokeAll))
+			r.Delete("/sessions/{id}", s.protected(s.revoke))
+			r.Get("/account/api-tokens", s.protected(s.listAPITokens))
+			r.Post("/account/api-tokens", s.protected(s.createAPIToken))
+			r.Delete("/account/api-tokens/{id}", s.protected(s.revokeAPIToken))
+			r.Get("/local-ai/config", s.protected(s.localAIConfig))
+			r.Get("/local-ai/index", s.localAIAdmin(s.indexProgress))
+			r.Put("/local-ai/index", s.localAIAdmin(s.configureIndex))
+			r.Post("/local-ai/index/rebuild", s.localAIAdmin(s.rebuildIndex))
+			r.Post("/local-ai/index/cancel", s.localAIAdmin(s.cancelIndex))
+			r.Get("/local-ai/providers", s.localAIAdmin(s.listProviders))
+			r.Post("/local-ai/providers", s.localAIAdmin(s.saveProvider))
+			r.Put("/local-ai/providers/{id}", s.localAIAdmin(s.saveProvider))
+			r.Delete("/local-ai/providers/{id}", s.localAIAdmin(s.deleteProvider))
+			r.Post("/local-ai/providers/{id}/health", s.localAIAdmin(s.probeProvider))
+			r.Post("/local-ai/providers/{id}/chat", s.localAIAdmin(s.chatLocal))
+			r.Post("/local-ai/providers/{id}/embeddings", s.localAIAdmin(s.embedLocal))
+			r.Get("/search", s.protected(s.search))
+			r.Get("/search/diagnostics", s.protected(s.searchDiagnostics))
+			r.Post("/retrieval", s.protected(s.retrieveKnowledge))
+			r.Post("/ai/context", s.protected(s.previewContext))
+			r.Post("/ai/compare", s.localAIAdmin(s.compareResponse))
+			r.Get("/ai/conversations", s.protected(s.listConversations))
+			r.Post("/ai/conversations", s.protected(s.createConversation))
+			r.Get("/ai/conversations/{id}", s.protected(s.conversationDetail))
+			r.Delete("/ai/conversations/{id}", s.protected(s.deleteConversation))
+			r.Post("/ai/conversations/{id}/stream", s.localAIAdmin(s.streamConversation))
+			r.Get("/notes/shared", s.protected(s.sharedNotes))
+			if !cfg.DisableKnowledgeGraphs {
+				r.Get("/knowledgegraphs/{id}/traverse", s.protected(s.traverseGraph))
 			}
-			if err != nil {
-				s.fail(w, err)
-				return
+			r.Get("/notes/{id}/revisions", s.protected(s.revisions))
+			r.Get("/notes/{id}/share", s.protected(s.shareStatus))
+			r.Put("/notes/{id}/share", s.protected(s.changeShare))
+			r.Delete("/notes/{id}/share", s.protected(s.changeShare))
+			r.Get("/shared/{token}", s.sharedDocument)
+			r.Get("/shared/{token}/events", s.sharedEvents)
+			for kind := range store.Domains {
+				r.Get("/"+kind, s.protected(s.list(kind)))
+				r.Get("/"+kind+"/{id}", s.protected(s.get(kind)))
+				r.Put("/"+kind+"/{id}", s.protected(s.write(kind, false)))
+				r.Delete("/"+kind+"/{id}", s.protected(s.write(kind, true)))
 			}
-			middleware.JSON(w, 200, identity.User)
+			r.Get("/sync", s.protected(s.pull))
+			r.Post("/sync", s.protected(s.push))
+			r.Get("/sync/events", s.protected(s.events))
 		})
-		r.Get("/auth/config", func(w http.ResponseWriter, _ *http.Request) {
-			middleware.JSON(w, 200, map[string]bool{"registration": cfg.Registration, "knowledgeGraphs": !cfg.DisableKnowledgeGraphs, "passwordRecovery": s.recovery != nil})
-		})
-		r.Post("/auth/register", s.authenticate(true))
-		r.Post("/auth/login", s.authenticate(false))
-		r.Post("/auth/password-reset/request", s.requestPasswordReset)
-		r.Post("/auth/password-reset/confirm", s.confirmPasswordReset)
-		r.Post("/auth/logout", s.protected(s.logout))
-		r.Get("/auth/me", s.protected(func(w http.ResponseWriter, _ *http.Request, i sessions.Identity) { middleware.JSON(w, 200, i.User) }))
-		r.Patch("/account", s.protected(s.updateProfile))
-		r.Delete("/account", s.protected(s.deleteAccount))
-		r.Post("/account/password", s.protected(s.password))
-		r.Get("/account/export", s.protected(s.exportAccount))
-		r.Get("/sessions", s.protected(s.listSessions))
-		r.Delete("/sessions", s.protected(s.revokeAll))
-		r.Delete("/sessions/{id}", s.protected(s.revoke))
-		r.Get("/local-ai/config", s.protected(s.localAIConfig))
-		r.Get("/local-ai/index", s.localAIAdmin(s.indexProgress))
-		r.Put("/local-ai/index", s.localAIAdmin(s.configureIndex))
-		r.Post("/local-ai/index/rebuild", s.localAIAdmin(s.rebuildIndex))
-		r.Post("/local-ai/index/cancel", s.localAIAdmin(s.cancelIndex))
-		r.Get("/local-ai/providers", s.localAIAdmin(s.listProviders))
-		r.Post("/local-ai/providers", s.localAIAdmin(s.saveProvider))
-		r.Put("/local-ai/providers/{id}", s.localAIAdmin(s.saveProvider))
-		r.Delete("/local-ai/providers/{id}", s.localAIAdmin(s.deleteProvider))
-		r.Post("/local-ai/providers/{id}/health", s.localAIAdmin(s.probeProvider))
-		r.Post("/local-ai/providers/{id}/chat", s.localAIAdmin(s.chatLocal))
-		r.Post("/local-ai/providers/{id}/embeddings", s.localAIAdmin(s.embedLocal))
-		r.Get("/search", s.protected(s.search))
-		r.Get("/search/diagnostics", s.protected(s.searchDiagnostics))
-		r.Post("/retrieval", s.protected(s.retrieveKnowledge))
-		r.Post("/ai/context", s.protected(s.previewContext))
-		r.Post("/ai/compare", s.localAIAdmin(s.compareResponse))
-		r.Get("/ai/conversations", s.protected(s.listConversations))
-		r.Post("/ai/conversations", s.protected(s.createConversation))
-		r.Get("/ai/conversations/{id}", s.protected(s.conversationDetail))
-		r.Delete("/ai/conversations/{id}", s.protected(s.deleteConversation))
-		r.Post("/ai/conversations/{id}/stream", s.localAIAdmin(s.streamConversation))
-		r.Get("/notes/shared", s.protected(s.sharedNotes))
-		if !cfg.DisableKnowledgeGraphs {
-			r.Get("/knowledgegraphs/{id}/traverse", s.protected(s.traverseGraph))
-		}
-		r.Get("/notes/{id}/revisions", s.protected(s.revisions))
-		r.Get("/notes/{id}/share", s.protected(s.shareStatus))
-		r.Put("/notes/{id}/share", s.protected(s.changeShare))
-		r.Delete("/notes/{id}/share", s.protected(s.changeShare))
-		r.Get("/shared/{token}", s.sharedDocument)
-		r.Get("/shared/{token}/events", s.sharedEvents)
-		for kind := range store.Domains {
-			r.Get("/"+kind, s.protected(s.list(kind)))
-			r.Get("/"+kind+"/{id}", s.protected(s.get(kind)))
-			r.Put("/"+kind+"/{id}", s.protected(s.write(kind, false)))
-			r.Delete("/"+kind+"/{id}", s.protected(s.write(kind, true)))
-		}
-		r.Get("/sync", s.protected(s.pull))
-		r.Post("/sync", s.protected(s.push))
-		r.Get("/sync/events", s.protected(s.events))
 	})
 	if assets != nil {
 		files := http.FileServer(http.FS(assets))

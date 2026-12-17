@@ -193,6 +193,9 @@ func verifyEmptyTarget(ctx context.Context, target *sql.Tx) error {
 	if version >= 6 {
 		names = append(names, "password_recoveries")
 	}
+	if version >= 7 {
+		names = append(names, "knowledge_api_tokens")
+	}
 	for _, table := range tables {
 		names = append(names, table.name)
 	}

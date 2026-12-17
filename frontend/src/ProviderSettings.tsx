@@ -126,6 +126,7 @@ function ProviderForm({ account, endpoints, original, close, saved, removed }: {
     </div>
     <details className="provider-limits">
       <summary>Generation limits</summary>
+      {original && <label>Provider ID<input type="text" readOnly value={original.id} onFocus={event => event.currentTarget.select()} /></label>}
       <div className="provider-fields">{numbers.map(field => <label key={field.key}>{field.label}<input type="number" required min={field.min} max={field.max} step={field.step}
         value={draft[field.key]} onChange={event => update(field.key, event.target.valueAsNumber)} /></label>)}</div>
     </details>

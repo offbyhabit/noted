@@ -39,6 +39,21 @@ func (s *Service) snapshot(ctx context.Context) (*sql.Tx, error) {
 // Retrieve uses only the authenticated account supplied by the caller. It holds
 // no database transaction open while querying a local inference provider.
 func (s *Service) Retrieve(ctx context.Context, owner string, input Request) (Result, error) {
+	return s.retrieve(ctx, owner, input, nil)
+}
+
+func (s *Service) RetrieveScoped(ctx context.Context, owner string, input Request, grant Scope) (Result, error) {
+	return s.retrieve(ctx, owner, input, &grant)
+}
+
+func (s *Service) resolveScope(ctx context.Context, tx *sql.Tx, owner string, request Scope, grant *Scope) (workspace, error) {
+	if grant == nil {
+		return readScope(ctx, tx, owner, request, s.enableGraphs)
+	}
+	return readGrantedScope(ctx, tx, owner, request, *grant, s.enableGraphs)
+}
+
+func (s *Service) retrieve(ctx context.Context, owner string, input Request, grant *Scope) (Result, error) {
 	start := time.Now()
 	request, err := input.normalize()
 	if err != nil {
@@ -56,7 +71,7 @@ func (s *Service) Retrieve(ctx context.Context, owner string, input Request) (Re
 	if err != nil {
 		return Result{}, err
 	}
-	before, err := readScope(ctx, initial, owner, request.Scope, s.enableGraphs)
+	before, err := s.resolveScope(ctx, initial, owner, request.Scope, grant)
 	initial.Rollback()
 	if err != nil {
 		return Result{}, err
@@ -83,7 +98,7 @@ func (s *Service) Retrieve(ctx context.Context, owner string, input Request) (Re
 		return Result{}, err
 	}
 	defer tx.Rollback()
-	w, err := readScope(ctx, tx, owner, request.Scope, s.enableGraphs)
+	w, err := s.resolveScope(ctx, tx, owner, request.Scope, grant)
 	if err != nil {
 		return Result{}, err
 	}

@@ -47,7 +47,7 @@ npx playwright install chromium
 npm run e2e
 ```
 
-The REST OpenAPI definition is served at `/api/v1/openapi.yaml`. See [deployment](DEPLOYMENT.md) for Silicon WebUI, reverse proxy, and backup instructions and [security](SECURITY.md) for the storage and account model.
+The REST OpenAPI definition is served at `/api/v1/openapi.yaml`. See [Knowledge API](KNOWLEDGE_API.md) for scoped-token integrations, [deployment](DEPLOYMENT.md) for Silicon WebUI, reverse proxy, and backup instructions, and [security](SECURITY.md) for the storage and account model.
 
 With a local Docker image built, run `bash tests/container-persistence.sh noted:local` to verify that a session and note survive container replacement using a disposable PostgreSQL volume. The same test also restores a PostgreSQL dump and verifies that the restored session and note still work.
 

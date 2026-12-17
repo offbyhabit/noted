@@ -1,5 +1,10 @@
 # Changelog
 
+## M8 · Scoped Knowledge API
+
+- Added external graph, lexical search, hybrid retrieval, context, and local chat endpoints.
+- Added Settings for issuing and revoking explicitly scoped bearer tokens, with expiration and recent usage.
+
 ## M7.1 · Email-code password recovery
 
 - Added an optional SMTP-backed recovery flow with expiring codes, replay prevention, and prior session revocation.
