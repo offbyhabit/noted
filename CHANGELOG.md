@@ -1,5 +1,11 @@
 # Changelog
 
+## M9 · Release validation
+
+- Unified size-limit enforcement and responses for JSON requests with or without a Content-Length header.
+- Deferred vector snapshot rebuilds to readers to improve the throughput of durable indexing jobs.
+- Added reproducible service benchmarks, browser review fixtures, and scheduled encrypted PostgreSQL backup tooling.
+
 ## M8 · Scoped Knowledge API
 
 - Added external graph, lexical search, hybrid retrieval, context, and local chat endpoints.

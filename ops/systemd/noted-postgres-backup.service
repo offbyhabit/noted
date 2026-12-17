@@ -1,0 +1,13 @@
+[Unit]
+Description=Encrypted noted PostgreSQL backup
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/noted/backup.env
+ExecStart=/usr/local/libexec/noted/backup-postgres.sh
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+TimeoutStartSec=30min

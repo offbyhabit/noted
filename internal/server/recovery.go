@@ -16,7 +16,7 @@ func (s *Server) requestPasswordReset(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Email string `json:"email"`
 	}
-	if !middleware.Decode(w, r, &input) {
+	if !middleware.DecodeWithin(w, r, &input, 2<<10, "Password recovery requests are limited to 2 KiB.") {
 		return
 	}
 	if err := s.recovery.Enqueue(input.Email); err != nil {
@@ -40,7 +40,7 @@ func (s *Server) confirmPasswordReset(w http.ResponseWriter, r *http.Request) {
 		Code     string `json:"code"`
 		Password string `json:"password"`
 	}
-	if !middleware.Decode(w, r, &input) {
+	if !middleware.DecodeWithin(w, r, &input, 2<<10, "Password recovery requests are limited to 2 KiB.") {
 		return
 	}
 	ctx := r.Context()
@@ -87,10 +87,5 @@ func (s *Server) allowRecovery(w http.ResponseWriter, r *http.Request, limit *mi
 		middleware.Error(w, 429, "Too many reset attempts. Try again in a minute.")
 		return false
 	}
-	if r.ContentLength > 2048 {
-		middleware.Error(w, 413, "Password recovery requests are limited to 2 KiB.")
-		return false
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, 2048)
 	return true
 }

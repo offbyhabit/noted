@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page, type TestInfo } from '@playwright/test'
+import { writeFile } from 'node:fs/promises'
 
 const password = 'a safe Playwright test passphrase'
 
@@ -890,3 +891,99 @@ async function graphCardsInView(page: Page) {
     }).length
   })
 }
+
+test('release visual review and technical note timings', async ({ page }, testInfo) => {
+  test.setTimeout(120_000)
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+  const viewports = [
+    { width: 1920, height: 1080 },
+    { width: 1440, height: 900 },
+    { width: 1366, height: 768 },
+    { width: 768, height: 1024 },
+    { width: 390, height: 844 },
+  ]
+  const capture = async (name: string) => {
+    const { width, height } = page.viewportSize()!
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    await page.screenshot({ path: testInfo.outputPath(name + '-' + width + 'x' + height + '.png'), animations: 'disabled' })
+  }
+  await page.goto('/')
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  for (const viewport of viewports) {
+    await page.setViewportSize(viewport)
+    await capture('landing')
+  }
+  await page.goto('/login')
+  await expect(page.getByRole('heading', { name: 'Sign in to noted' })).toBeVisible()
+  await capture('sign-in')
+  await page.setViewportSize(viewports[1])
+  await register(page, 'release-review')
+  await capture('empty-workspace')
+  const headers = { 'X-Noted-Request': '1' }
+  const update = async (kind: string, id: string, data: object) => {
+    const res = await page.request.put('/api/v1/' + kind + '/' + id, { headers, data: { data, base: 0 } })
+    expect(res.status()).toBe(201)
+  }
+  const notebook = crypto.randomUUID()
+  const folder = crypto.randomUUID()
+  const tag = crypto.randomUUID()
+  await update('folders', notebook, { name: 'Infrastructure' })
+  await update('folders', folder, { name: 'Database operations', parentId: notebook })
+  await update('tags', tag, { name: 'Runbook' })
+  for (const title of ['Release checklist', 'Database snapshots', 'Network inventory', 'Index rebuild', 'Replica promotion']) {
+    await update('notes', crypto.randomUUID(), {
+      title, body: 'Operational notes for the homelab project.', folderId: folder, tagIds: [tag],
+    })
+  }
+  await page.reload()
+  await expect(page.getByRole('button', { name: /Release checklist/ })).toBeVisible()
+  const body = [
+    '## Database restore',
+    'Restore a PostgreSQL backup to an isolated database and verify the schema before starting the application.',
+    '| Check | Expected |\n| --- | --- |\n| Migration | Clean |\n| Storage | Verified |',
+    '```go\npackage recovery\n\nfunc Ready() bool { return true }\n```',
+    ...Array.from({ length: 120 }, (_, i) => '## Verification step ' + (i + 1) +
+      '\n\nCheck the current revision, compare the retrieved source, and record the outcome of recovery. ' +
+      'Review the database connection pool and indexing progress after restoring the snapshot.\n\n- [ ] Record the result.'),
+  ].join('\n\n')
+  await writeNote(page, 'Recovery runbook', body)
+  await page.getByRole('button', { name: 'Source', exact: true }).click()
+  const source = page.getByRole('textbox', { name: 'Markdown source' })
+  await source.press('Control+End')
+  await source.press('Enter')
+  await source.evaluate(el => {
+    const samples: number[] = []
+    Object.assign(window, { notedEditorSamples: samples })
+    el.addEventListener('beforeinput', () => {
+      const start = performance.now()
+      requestAnimationFrame(() => requestAnimationFrame(() => samples.push(performance.now() - start)))
+    })
+  })
+  await source.pressSequentially('a local verification run', { delay: 30 })
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'notedEditorSamples').length)).toBe(24)
+  const edits: number[] = await page.evaluate(() => Reflect.get(window, 'notedEditorSamples'))
+  const start = await page.evaluate(() => performance.now())
+  await page.getByRole('button', { name: 'Read', exact: true }).click()
+  await page.locator('.document-scroll').evaluate(element => { element.scrollTop = 0 })
+  await expect(page.getByRole('cell', { name: 'Clean', exact: true })).toBeVisible()
+  await expect(page.locator('.markdown .syntax-keyword').filter({ hasText: /^package$/ })).toBeVisible()
+  const render = await page.evaluate(start => performance.now() - start, start)
+  const timings = testInfo.outputPath('editor-timings.json')
+  await writeFile(timings, JSON.stringify({
+    markdownBytes: new TextEncoder().encode(body).length, inputToSecondFrameMs: edits, readAndHighlightMs: render,
+  }))
+  await testInfo.attach('editor-timings', { path: timings, contentType: 'application/json' })
+  await expect(page.getByRole('heading', { name: 'Database restore', exact: true })).toBeVisible()
+  for (const viewport of viewports) {
+    await page.setViewportSize(viewport)
+    await capture('reader-dark')
+  }
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(page.locator('.workspace')).toHaveAttribute('data-scheme', 'light')
+  await capture('reader-light')
+  await page.setViewportSize(viewports[1])
+  await capture('reader-light')
+  await page.locator('.sidebar-footer').getByRole('button', { name: 'Settings', exact: true }).click()
+  await capture('appearance-light')
+})

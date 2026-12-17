@@ -106,6 +106,7 @@ func New(ctx context.Context, db *postgresdb.Database, assets fs.FS, cfg Config,
 		go s.recovery.Run(ctx)
 	}
 	s.localAI, err = localai.NewService(db.DB, cfg.LocalAI)
+	cfg.LocalAI = localai.Config{}
 	s.config.LocalAI = localai.Config{}
 	if err != nil {
 		log.Warn("local provider configuration is invalid", "reason", err.Error())

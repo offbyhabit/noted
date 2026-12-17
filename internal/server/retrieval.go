@@ -12,13 +12,8 @@ import (
 )
 
 func (s *Server) retrieveKnowledge(w http.ResponseWriter, r *http.Request, identity sessions.Identity) {
-	if r.ContentLength > 12<<10 {
-		middleware.Error(w, 413, "Retrieval requests are limited to 12 KiB.")
-		return
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, 12<<10)
 	var request retrieval.Request
-	if !middleware.Decode(w, r, &request) {
+	if !middleware.DecodeWithin(w, r, &request, 12<<10, "Retrieval requests are limited to 12 KiB.") {
 		return
 	}
 	result, err := s.retriever.Retrieve(r.Context(), identity.User.ID, request)

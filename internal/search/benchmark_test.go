@@ -183,3 +183,27 @@ func TestIndexRetainedHeap(t *testing.T) {
 		t.Logf("entries=%d retained-heap=%d bytes", size, int64(after.HeapAlloc)-int64(before.HeapAlloc))
 	}
 }
+
+func BenchmarkBoundedGraphTraversal(b *testing.B) {
+	const size = 1000
+	nodes := make([]string, size)
+	links := make([]GraphLink, 0, size*2)
+	for i := range nodes {
+		nodes[i] = strconv.Itoa(i)
+	}
+	for i := range nodes {
+		for _, offset := range []int{1, 13} {
+			links = append(links, GraphLink{
+				ID: fmt.Sprintf("%d-%d", i, offset), Source: nodes[i], Target: nodes[(i+offset)%size], Type: "requires",
+			})
+		}
+	}
+	graph := NewGraphIndex(nodes, links)
+	options := TraversalOptions{Direction: "outgoing", Strategy: "bfs", Depth: 8, MaxNodes: 300, MaxEdges: 3000}
+	timedSamples(b, func() {
+		result, err := graph.Traverse(b.Context(), nodes[0], options)
+		if err != nil || len(result.Nodes) != 45 {
+			b.Fatalf("unexpected traversal size %d: %v", len(result.Nodes), err)
+		}
+	})
+}

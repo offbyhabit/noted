@@ -52,12 +52,7 @@ func (s *Server) deleteConversation(w http.ResponseWriter, r *http.Request, i se
 }
 
 func readAIRequest(w http.ResponseWriter, r *http.Request, request *aiworkspace.Request) bool {
-	if r.ContentLength > 28<<10 {
-		middleware.Error(w, 413, "Local AI requests are limited to 28 KiB.")
-		return false
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, 28<<10)
-	return middleware.Decode(w, r, request)
+	return middleware.DecodeWithin(w, r, request, 28<<10, "Local AI requests are limited to 28 KiB.")
 }
 
 func (s *Server) previewContext(w http.ResponseWriter, r *http.Request, i sessions.Identity) {

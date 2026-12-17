@@ -25,7 +25,7 @@ type testBrowser struct {
 	base   string
 }
 
-func browser(t *testing.T, base string) testBrowser {
+func browser(t testing.TB, base string) testBrowser {
 	t.Helper()
 	jar, err := cookiejar.New(nil)
 	if err != nil {
@@ -33,7 +33,7 @@ func browser(t *testing.T, base string) testBrowser {
 	}
 	return testBrowser{&http.Client{Jar: jar}, base}
 }
-func (b testBrowser) request(t *testing.T, method, path string, body any, want int, out any) {
+func (b testBrowser) request(t testing.TB, method, path string, body any, want int, out any) {
 	t.Helper()
 	var buffer bytes.Buffer
 	if body != nil {
@@ -65,7 +65,7 @@ func (b testBrowser) request(t *testing.T, method, path string, body any, want i
 		}
 	}
 }
-func register(t *testing.T, b testBrowser, email string) users.User {
+func register(t testing.TB, b testBrowser, email string) users.User {
 	t.Helper()
 	var u users.User
 	b.request(t, "POST", "/auth/register", map[string]string{"name": "Notes Tester", "email": email, "password": "my test password"}, 201, &u)
@@ -74,11 +74,11 @@ func register(t *testing.T, b testBrowser, email string) users.User {
 func note(title, body, folder string, tags ...string) map[string]any {
 	return map[string]any{"title": title, "body": body, "folderId": folder, "tagIds": tags, "state": "active", "favorite": false}
 }
-func start(t *testing.T, config postgresdb.Config) *httptest.Server {
+func start(t testing.TB, config postgresdb.Config) *httptest.Server {
 	t.Helper()
 	return startWithGraphConfig(t, config, false)
 }
-func startWithGraphConfig(t *testing.T, config postgresdb.Config, disableGraphs bool) *httptest.Server {
+func startWithGraphConfig(t testing.TB, config postgresdb.Config, disableGraphs bool) *httptest.Server {
 	t.Helper()
 	db := testdb.Open(t, config)
 	handler, err := New(t.Context(), db, nil, Config{PublicURL: "http://localhost:8080", Registration: true, DisableKnowledgeGraphs: disableGraphs}, slog.New(slog.NewTextHandler(io.Discard, nil)))

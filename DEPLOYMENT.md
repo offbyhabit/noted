@@ -208,3 +208,53 @@ pg_restore --exit-on-error --single-transaction --dbname=noted_restore "$snapsho
 ```
 
 Create the isolated restore database and its required roles before restoring. Verify readiness, authentication, notes, and synchronization against the restored database. Only redirect the application after verifying the restore and preserving changes made since the backup. The container-persistence test exercises a PostgreSQL restore using disposable containers and data.
+
+### Scheduled encrypted backups
+
+The repository provides a host-side backup script and a systemd timer. The script uses the PostgreSQL container's matching client tools. It takes a consistent custom-format dump, checks the archive catalog with `pg_restore --list`, encrypts to an OpenPGP public key, and atomically publishes the result. It keeps 30 days by default. The app container needs no Docker access or backup decryption key. [PostgreSQL 18 pg_dump](https://www.postgresql.org/docs/18/app-pgdump.html) · [GnuPG encryption](https://www.gnupg.org/documentation/manuals/gnupg/Operational-GPG-Commands.html).
+
+On the Docker host, install the operator tools and import the recovery public key into a dedicated keyring. Keep the secret key and its passphrase in protected storage with a tested recovery copy.
+
+```sh
+sudo install -d -m 0700 /etc/noted/backup-keys
+sudo gpg --homedir /etc/noted/backup-keys --import /path/to/noted-backup-public.asc
+sudo install -D -m 0755 scripts/backup-postgres.sh /usr/local/libexec/noted/backup-postgres.sh
+sudo install -m 0644 ops/systemd/noted-postgres-backup.service /etc/systemd/system/
+sudo install -m 0644 ops/systemd/noted-postgres-backup.timer /etc/systemd/system/
+```
+
+Create root-readable `/etc/noted/backup.env` with mode `0600`. Use the container name from Silicon or `docker compose ps`, and the full fingerprint of the imported key.
+
+```dotenv
+GNUPGHOME=/etc/noted/backup-keys
+NOTED_POSTGRES_CONTAINER=noted-postgres
+NOTED_DATABASE=noted
+NOTED_BACKUP_DIR=/var/backups/noted/encrypted
+NOTED_BACKUP_KEEP_DAYS=30
+NOTED_BACKUP_RECIPIENT=FULL_OPENPGP_FINGERPRINT
+```
+
+Set `NOTED_BACKUP_MIRROR` to a dedicated, access-controlled external filesystem mounted before the job runs to maintain a second scheduled copy. The script checks that the mirror is mounted and reports a failed run if copying fails, while keeping the local encrypted archive. Otherwise transfer encrypted archives to separate storage and verify the copies there. The host timer runs around 03:30 local time and catches up after downtime. The same script can run from a privileged host scheduler that supplies these environment variables. [systemd timer behavior](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html).
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl start noted-postgres-backup.service
+sudo systemctl enable --now noted-postgres-backup.timer
+systemctl list-timers noted-postgres-backup.timer
+sudo journalctl -u noted-postgres-backup.service -n 20
+```
+
+### Restoration drill
+
+Decrypt to a protected temporary file on a recovery machine. Check decryption succeeds before starting the database restore. Restore into a newly created, isolated database with the expected PostgreSQL major version and roles. Recreate runtime grants separately when you omit source ownership and privileges. The following commands assume a protected PostgreSQL service or password file.
+
+```sh
+umask 077
+plain=$(mktemp)
+trap 'rm -f -- "$plain"' EXIT
+gpg --output - --decrypt "$encrypted_snapshot" > "$plain" &&
+  pg_restore --list "$plain" &&
+  pg_restore --exit-on-error --single-transaction --no-owner --no-acl --dbname=noted_restore "$plain"
+```
+
+Start an isolated instance against the restored database. Check the migration version, sign in as the smoke user, and verify note revisions, note sync, search reconstruction, and public link and analytics behavior. Search maps and presence are process state. Persisted embeddings are loaded from the restored database under their existing model and index version. Back up the original `LOCAL_AI_CREDENTIAL_KEY` separately, since the restored encrypted credentials require the same key. Keep SMTP credentials, `PASSWORD_RESET_SECRET`, and database credentials in the operator's secret store. Do not deliver real email from a rehearsal instance. Preserve writes made after the snapshot before redirecting production traffic. [PostgreSQL 18 pg_restore](https://www.postgresql.org/docs/18/app-pgrestore.html).

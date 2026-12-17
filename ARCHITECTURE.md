@@ -15,7 +15,7 @@ This describes the application, its persistence layer, and its synchronization b
 
 Account-level row locks and transactional change counters preserve synchronization commit order. The legacy importer copies the SQLite identifiers, hashes, timestamps, cursors, and links into PostgreSQL. Each resident search index is a derived, memory-budgeted account partition. It reconstructs from PostgreSQL on start or first use, applies note and tag changes across devices, and validates the owner, active state, and revision again before returning a result. Weighted BM25 combines term and document frequencies with title and tag weights. The sorted vocabulary supports prefix lookup through binary search. Exact identifiers use hash maps. Bounded query caches contain ranked IDs and revisions, keyed by account, filters, pagination, and index generation.
 
-The native vector interface stores contiguous normalized float32 vectors for an isolated model partition. Exact cosine retrieval costs O(n × d) plus worst-case O(n log k) top-k maintenance. The current note search runs lexical retrieval. Knowledge graphs and provider-generated vectors have separate milestone gates. The PostgreSQL text index remains available for compatible rollback.
+The native vector interface stores contiguous normalized float32 vectors for an isolated model partition. Exact cosine retrieval costs O(n × d) plus worst-case O(n log k) top-k maintenance. Note search uses lexical retrieval. Knowledge retrieval adds graph traversal and provider-generated vectors when available. The PostgreSQL text index remains available for compatible rollback.
 
 
 ## Knowledge graphs
@@ -38,7 +38,7 @@ Versioned PostgreSQL tables store an account's selected embedding model, recover
 
 Two Go workers claim jobs through `FOR UPDATE SKIP LOCKED`. A lease is recoverable after four minutes. Workers fetch content, request embeddings, and recheck the active generation, source revision, and lease before persisting results. Each generation isolates one account, provider, embedding model, and dimension count. Existing vector bytes are reused for identical chunk input hashes within that generation. Persisted vectors use format version 1 with little-endian float32 values and a version and dimension header.
 
-The resident native vector index loads active chunks from PostgreSQL. Its estimated memory budget is shared across four resident account slots. Source events and successful jobs advance an index version, and retrieval rechecks that version before returning chunk IDs. The browser receives status and counts. The provider must be configured and indexing explicitly started before any document content is submitted for embeddings.
+The resident native vector index loads active chunks from PostgreSQL. Its estimated memory budget is shared across four resident account slots. Source events and successful jobs advance an index version. Workers persist new vectors without rebuilding after every job. Readers rebuild on a version change and validate the version again before returning chunk IDs. The browser receives status and counts. The provider must be configured and indexing explicitly started before any document content is submitted for embeddings.
 
 ## Knowledge retrieval
 

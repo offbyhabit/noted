@@ -21,11 +21,19 @@ func Error(w http.ResponseWriter, status int, message string) {
 	JSON(w, status, map[string]string{"error": message})
 }
 func Decode(w http.ResponseWriter, r *http.Request, payload any) bool {
+	return DecodeWithin(w, r, payload, 2<<20, "Request exceeds 2 MiB.")
+}
+
+func DecodeWithin(w http.ResponseWriter, r *http.Request, payload any, limit int64, limitMessage string) bool {
+	if r.ContentLength > limit {
+		Error(w, 413, limitMessage)
+		return false
+	}
 	if strings.TrimSpace(strings.Split(r.Header.Get("Content-Type"), ";")[0]) != "application/json" {
 		Error(w, 415, "Expected application/json.")
 		return false
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20))
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	decoder.DisallowUnknownFields()
 	err := decoder.Decode(payload)
 	if err == nil {
@@ -37,7 +45,7 @@ func Decode(w http.ResponseWriter, r *http.Request, payload any) bool {
 	}
 	var oversized *http.MaxBytesError
 	if errors.As(err, &oversized) {
-		Error(w, 413, "Request exceeds 2 MiB.")
+		Error(w, 413, limitMessage)
 		return false
 	}
 	Error(w, 400, "Invalid JSON request.")

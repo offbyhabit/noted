@@ -95,13 +95,9 @@ func (s *Service) execute(parent context.Context, item job) {
 	ctx, end := s.executing(parent, item)
 	defer end()
 	err := s.process(ctx, item)
-	if err == nil {
-		// Keep the most recently changed account warm. PostgreSQL remains
-		// authoritative and validates every index generation on reads.
-		_, _, _ = s.loadIndex(ctx, item.Owner)
-		return
-	}
-	if errors.Is(err, ErrStaleJob) || parent.Err() != nil {
+	// The job committed a new index version. Readers rebuild the account
+	// snapshot on demand, so a batch of jobs can share one rebuild.
+	if err == nil || errors.Is(err, ErrStaleJob) || parent.Err() != nil {
 		return
 	}
 	code, terminal := "processing_failed", false

@@ -30,7 +30,7 @@ func (s *Server) listAPITokens(w http.ResponseWriter, r *http.Request, i session
 
 func (s *Server) createAPIToken(w http.ResponseWriter, r *http.Request, i sessions.Identity) {
 	var input apitokens.Request
-	if !decodeKnowledge(w, r, &input, 12<<10) {
+	if !middleware.DecodeWithin(w, r, &input, 12<<10, "The knowledge API request is too large.") {
 		return
 	}
 	canChat := s.localAI != nil && s.localAI.CanManage(i.User.Email)
@@ -129,15 +129,6 @@ func apiTokenLimit(w http.ResponseWriter) {
 	middleware.Error(w, 429, "Knowledge API rate limit reached. Try again in a minute.")
 }
 
-func decodeKnowledge[T any](w http.ResponseWriter, r *http.Request, payload *T, limit int64) bool {
-	if r.ContentLength > limit {
-		middleware.Error(w, 413, "The knowledge API request is too large.")
-		return false
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, limit)
-	return middleware.Decode(w, r, payload)
-}
-
 type externalGraphSummary struct {
 	ID          string `json:"id"`
 	Title       string `json:"title"`
@@ -199,7 +190,7 @@ func (s *Server) externalGraph(w http.ResponseWriter, r *http.Request, i apitoke
 func (s *Server) externalRetrieve(lexical bool) externalAction {
 	return func(w http.ResponseWriter, r *http.Request, i apitokens.Identity) {
 		var request retrieval.Request
-		if !decodeKnowledge(w, r, &request, 12<<10) {
+		if !middleware.DecodeWithin(w, r, &request, 12<<10, "The knowledge API request is too large.") {
 			return
 		}
 		if lexical {
@@ -219,7 +210,7 @@ func (s *Server) externalRetrieve(lexical bool) externalAction {
 
 func (s *Server) externalContext(w http.ResponseWriter, r *http.Request, i apitokens.Identity) {
 	var request retrieval.Request
-	if !decodeKnowledge(w, r, &request, 12<<10) {
+	if !middleware.DecodeWithin(w, r, &request, 12<<10, "The knowledge API request is too large.") {
 		return
 	}
 	if len(strings.Join(strings.Fields(request.Query), " ")) > 400 {
@@ -246,7 +237,7 @@ func (s *Server) externalChat(w http.ResponseWriter, r *http.Request, i apitoken
 		aiworkspace.Request
 		Stream bool `json:"stream"`
 	}
-	if !decodeKnowledge(w, r, &input, 28<<10) {
+	if !middleware.DecodeWithin(w, r, &input, 28<<10, "The knowledge API request is too large.") {
 		return
 	}
 	if input.Knowledge && !slices.Contains(i.Scopes, apitokens.Read) {

@@ -14,7 +14,7 @@ import (
 )
 
 // Config creates one disposable PostgreSQL schema for an integration test.
-func Config(t *testing.T) postgresdb.Config {
+func Config(t testing.TB) postgresdb.Config {
 	t.Helper()
 	address := os.Getenv("NOTED_TEST_DATABASE_URL")
 	if address == "" {
@@ -47,7 +47,7 @@ func Config(t *testing.T) postgresdb.Config {
 	return postgresdb.Config{URL: parsed.String(), MaxOpen: 8, MaxIdle: 2}
 }
 
-func Open(t *testing.T, config postgresdb.Config) *postgresdb.Database {
+func Open(t testing.TB, config postgresdb.Config) *postgresdb.Database {
 	t.Helper()
 	db, err := postgresdb.Open(t.Context(), config)
 	if err != nil {
