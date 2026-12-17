@@ -16,3 +16,5 @@
 | M7.1 | Email-code password recovery with SMTP delivery, expiration, and session revocation |
 | M8 | Scoped external knowledge API, token management, and integration examples |
 | M9 | Security and performance validation, browser review, verified disaster recovery, and final release |
+
+M0 through M9 and the email-code recovery checkpoint have been deployed and verified. See [milestone evidence](MILESTONES.md) for the release SHAs, test results, and optional integrations awaiting operator configuration.
