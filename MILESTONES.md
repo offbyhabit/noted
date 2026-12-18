@@ -191,3 +191,9 @@ Latency percentiles use up to 4,096 observations per operation, with every eight
 - Real local all-MiniLM embedding and Qwen2.5 streaming checks passed. Hybrid retrieval reached recall@4 of 0.917 against 0.833 for either individual mode on the four-query fixture. Native Ollama and LM Studio adapters passed controlled protocol tests. Actual inference with those two providers and production inference are unverified.
 - Enabled a daily 30-day-retention encrypted PostgreSQL backup on the homelab host. A manually transferred encrypted off-host copy matched the server checksum, decrypted using a recovery key in a fresh keyring, and restored to clean schema 7 in a separate PostgreSQL database. An isolated run signed in, rebuilt search, and verified a share and its visit analytics after restart. A separate restore tested an encrypted synthetic provider credential with the original external key and rejection with a different key. The homelab has no dedicated off-host filesystem mounted for automatic transfer. See [Deployment](DEPLOYMENT.md#scheduled-encrypted-backups).
 - SMTP recovery remains optional. The TLS test relay passed recovery end to end. Production currently awaits the operator's relay configuration.
+
+## Native companion
+
+| Milestone | Evidence |
+| --- | --- |
+| Mobile M0 · Repository and API audit | Completed. Reviewed authentication, origin checks, revisions, idempotent sync, sharing, and AI against the Go handlers and OpenAPI. The live server passed readiness and capability checks. [Native API compatibility](mobile/BACKEND.md). |
