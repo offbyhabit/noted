@@ -197,3 +197,4 @@ Latency percentiles use up to 4,096 observations per operation, with every eight
 | Milestone | Evidence |
 | --- | --- |
 | Mobile M0 · Repository and API audit | Completed. Reviewed authentication, origin checks, revisions, idempotent sync, sharing, and AI against the Go handlers and OpenAPI. The live server passed readiness and capability checks. [Native API compatibility](mobile/BACKEND.md). |
+| Mobile M1 · Application shell and authentication | TypeScript, dependency compatibility, and four transport tests passed. Android 36 emulator connected to the production HTTPS origin with a dedicated release test account, signed in, listed active sessions, restored a session after restart, and signed out. iOS device verification is pending. |
