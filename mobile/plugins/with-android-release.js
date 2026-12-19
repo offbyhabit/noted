@@ -24,7 +24,7 @@ module.exports = config => {
     result.modResults.contents = patched.replace(/(^android \{\s*$)/m, `$1
     splits {
         abi {
-            enable (findProperty("notedSplitApks") ?: "true").toBoolean()
+            enable = (findProperty("notedSplitApks") ?: "true").toBoolean()
             reset()
             include 'armeabi-v7a', 'arm64-v8a', 'x86_64'
             universalApk true

@@ -6,6 +6,8 @@ The mobile workspace includes native notes and notebooks, offline editing and se
 
 ## Install
 
+The APK supports Android 7.0 and newer (API 24+) and targets Android 16 (API 36).
+
 1. Download `noted-android-v1.0.0.apk` from the release. Use the universal build unless you know your device ABI.
 2. Compare the file with its entry in `SHA256SUMS.txt`. The `version.json` asset records the minimum and targeted Android API levels and release certificate fingerprint.
 3. Open the APK on the device and grant installation permission to the browser or file manager if Android asks. Open noted. and sign in.
