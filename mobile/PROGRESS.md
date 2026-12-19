@@ -19,7 +19,7 @@
 | M6–M7 · Advanced workspace | Native Go search, public shares, appearance, graph and mind-map canvases, local conversations, and Context Playground. Inference and retrieval remain server-side. |
 | M8 · API integration | HTTPS harness against the existing Go backend and disposable PostgreSQL passed authentication with existing credentials, bidirectional data exchange, idempotency, conflicts, search, sharing, tombstones, and account isolation. No backend source or schema was changed. |
 | M9 · Security and tooling | TypeScript, ESLint, Expo dependency checks, eight mobile unit tests, frontend tests and build, and Go tests against isolated PostgreSQL passed. npm audit reported no high or critical production findings. Remaining findings include build-time Expo tooling and unused CSS selector and HTML math-rendering paths in transitive dependencies. |
-| M10 · Production | Production root and readiness returned HTTP 200. The unauthenticated account endpoint returned HTTP 401. Silicon production remains on the existing branch and schema. |
+| M10 · Production | Production root and readiness returned HTTP 200. The unauthenticated account endpoint returned HTTP 401. An authorized production account authenticated, retrieved existing note and notebook records, and revoked the temporary session. Silicon production remains on the existing branch and schema. |
 
 ## M11–M12 · Build and publication
 
