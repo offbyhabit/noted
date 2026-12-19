@@ -2,19 +2,22 @@
   "name": "noted-mobile",
   "version": "1.0.0",
   "private": true,
-  "main": "expo-router/entry",
+  "main": "./entry.js",
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
     "check": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
-    "export": "expo export --platform android --platform ios"
+    "export": "expo export --platform android --platform ios",
+    "lint": "eslint app src tests integration",
+    "test:integration": "tsx --test integration/*.test.ts"
   },
   "dependencies": {
     "@react-native-community/netinfo": "12.0.1",
     "@tanstack/react-query": "^5.90.0",
     "expo": "58.1.4",
+    "expo-background-task": "~58.0.15",
     "expo-blur": "~58.0.7",
     "expo-clipboard": "~58.0.4",
     "expo-constants": "~58.0.16",
@@ -27,7 +30,14 @@
     "expo-sqlite": "~58.0.19",
     "expo-status-bar": "~58.0.6",
     "expo-system-ui": "~58.0.7",
+    "expo-task-manager": "~58.0.16",
+    "highlight.js": "11.11.1",
     "lucide-react-native": "^1.91.0",
+    "mdast-util-from-markdown": "2.0.3",
+    "mdast-util-gfm": "3.1.0",
+    "mdast-util-math": "3.0.0",
+    "micromark-extension-gfm": "3.0.0",
+    "micromark-extension-math": "3.1.0",
     "react": "19.3.0",
     "react-native": "0.88.2",
     "react-native-gesture-handler": "~3.3.0",
@@ -39,8 +49,11 @@
     "zustand": "^5.0.0"
   },
   "devDependencies": {
+    "@types/mdast": "4.0.4",
     "@types/node": "^24.0.0",
     "@types/react": "^19.2.0",
+    "eslint": "9.39.1",
+    "eslint-config-expo": "58.0.4",
     "react-dom": "19.3.0",
     "tsx": "^4.20.0",
     "typescript": "~6.0.3"

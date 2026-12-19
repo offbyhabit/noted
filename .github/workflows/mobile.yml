@@ -1,0 +1,124 @@
+name: Mobile quality and release
+
+on:
+  push:
+    branches-ignore: [main]
+    tags: ['mobile-v*']
+    paths: ['mobile/**', '.github/workflows/mobile.yml']
+  pull_request:
+    paths: ['mobile/**', '.github/workflows/mobile.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: noted-mobile-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18.7
+        env:
+          POSTGRES_DB: noted_mobile_test
+          POSTGRES_USER: noted_mobile_test
+          POSTGRES_PASSWORD: disposable_ci_fixture
+        ports: ['5432/tcp']
+        options: >-
+          --health-cmd "pg_isready -U noted_mobile_test -d noted_mobile_test"
+          --health-interval 3s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.27.5'
+      - name: Check Expo and mobile code
+        working-directory: mobile
+        run: |
+          npm ci
+          npx --no-install expo install --check
+          npm run check
+          npm run lint
+          npm test
+          npm audit --omit=dev --audit-level=high
+      - name: Exercise the HTTPS contract against isolated PostgreSQL
+        env:
+          NOTED_TEST_DATABASE_URL: postgres://noted_mobile_test:disposable_ci_fixture@127.0.0.1:${{ job.services.postgres.ports[5432] }}/noted_mobile_test?sslmode=disable
+        run: bash mobile/scripts/test-integration.sh
+
+  android:
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/mobile-v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      NOTED_ANDROID_OUTPUT: ${{ runner.temp }}/noted-android-release
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Install locked dependencies and Android toolchain
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          echo "$JAVA_HOME/bin" >> "$GITHUB_PATH"
+          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          sdkmanager --install 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+          npm --prefix mobile ci
+      - name: Build and verify signed release artifacts
+        env:
+          NOTED_ANDROID_KEYSTORE_BASE64: ${{ secrets.NOTED_ANDROID_KEYSTORE_BASE64 }}
+          NOTED_ANDROID_STOREPASS: ${{ secrets.NOTED_ANDROID_STOREPASS }}
+          NOTED_ANDROID_KEYPASS: ${{ secrets.NOTED_ANDROID_KEYPASS }}
+          NOTED_ANDROID_KEY_ALIAS: ${{ vars.NOTED_ANDROID_KEY_ALIAS }}
+          NOTED_ANDROID_CERT_SHA256: ${{ vars.NOTED_ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_REF_NAME" = "mobile-v$(node -p "require('./mobile/app.json').expo.version")"
+          export NOTED_ANDROID_KEYSTORE="$RUNNER_TEMP/noted-release.p12"
+          trap 'rm -f "$NOTED_ANDROID_KEYSTORE"' EXIT
+          printf '%s' "$NOTED_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$NOTED_ANDROID_KEYSTORE"
+          unset NOTED_ANDROID_KEYSTORE_BASE64
+          bash mobile/scripts/android-release.sh
+      - name: Publish the release and verify downloaded assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_ANDROID_CERT_SHA256: ${{ vars.NOTED_ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          cd "$NOTED_ANDROID_OUTPUT"
+          cp "$GITHUB_WORKSPACE/mobile/RELEASE_NOTES.md" .
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+              --title "noted. Android ${GITHUB_REF_NAME#mobile-v}" --notes-file RELEASE_NOTES.md
+          fi
+          if [[ "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" == true ]]; then
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber ./*.apk ./*.aab SHA256SUMS.txt version.json RELEASE_NOTES.md
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
+          fi
+          download=$(mktemp -d)
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir "$download"
+          test "$(jq -r .commit "$download/version.json")" = "$GITHUB_SHA"
+          test "$(jq -r .certificateSha256 "$download/version.json")" = "$EXPECTED_ANDROID_CERT_SHA256"
+          apk="$download/noted-android-v${GITHUB_REF_NAME#mobile-v}.apk"
+          actual=$("$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$apk" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}')
+          test "$actual" = "$EXPECTED_ANDROID_CERT_SHA256"
+          (cd "$download" && sha256sum --check SHA256SUMS.txt)

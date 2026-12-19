@@ -18,7 +18,12 @@ type Account = {
   verify: () => Promise<void>;
   accept: (session: Session, capabilities: Capabilities) => Promise<void>;
   signOut: () => Promise<void>;
+  updateSession: (session: Session, caps: Capabilities | null) => Promise<void>;
 };
+
+export async function storedSession() {
+  return readSession(await SecureStore.getItemAsync(activeKey));
+}
 
 async function pendingRevocations(): Promise<Session[]> {
   const raw = await SecureStore.getItemAsync(pendingKey);
@@ -54,7 +59,7 @@ export function retryRevocations() {
 export const useAccount = create<Account>((set, get) => ({
   session: null,
   booting: true,
-  lastOrigin: process.env.EXPO_PUBLIC_DEFAULT_SERVER || '',
+  lastOrigin: process.env.EXPO_PUBLIC_DEFAULT_SERVER || 'https://noted.offbyhabit.net',
   capabilities: null,
   notice: null,
   boot: async () => {
@@ -62,9 +67,9 @@ export const useAccount = create<Account>((set, get) => ({
       const raw = await SecureStore.getItemAsync(activeKey);
       const session = readSession(raw);
       const lastOrigin = await SecureStore.getItemAsync(originKey);
-      set({session, lastOrigin: lastOrigin || get().lastOrigin});
+      set({session, capabilities: session?.capabilities ?? null, lastOrigin: lastOrigin || get().lastOrigin});
       if (raw && !session) await SecureStore.deleteItemAsync(activeKey);
-      if (session) await get().verify();
+      if (session) void get().verify();
     } catch {
       set({notice: 'Secure storage is unavailable. Unlock your device and try again.'});
     } finally {
@@ -79,7 +84,7 @@ export const useAccount = create<Account>((set, get) => ({
       const user = await api.get<Session['user']>('/auth/me');
       if (user.id !== session.user.id) throw new APIError(401, 'Account changed.');
       const capabilities = await api.get<Capabilities>('/auth/config');
-      if (get().session?.token === session.token) set({capabilities});
+      if (get().session?.token === session.token) set({capabilities, session: {...session, user, capabilities}});
     } catch (error) {
       if (error instanceof APIError && error.status === 401 && get().session?.token === session.token) {
         await SecureStore.deleteItemAsync(activeKey);
@@ -89,8 +94,14 @@ export const useAccount = create<Account>((set, get) => ({
   },
   accept: async (session, capabilities) => {
     await SecureStore.setItemAsync(originKey, session.origin, keyOptions);
+    session = {...session, capabilities: capabilities ?? undefined};
     await SecureStore.setItemAsync(activeKey, JSON.stringify(session), keyOptions);
     set({session, capabilities, lastOrigin: session.origin, notice: null});
+  },
+  updateSession: async (session, capabilities) => {
+    session = {...session, capabilities: capabilities ?? undefined};
+    await SecureStore.setItemAsync(activeKey, JSON.stringify(session), keyOptions);
+    set({session, capabilities});
   },
   signOut: async () => {
     const session = get().session;

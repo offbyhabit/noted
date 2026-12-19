@@ -1,6 +1,6 @@
 export type User = {id: string; name: string; email: string};
 export type Capabilities = {registration: boolean; knowledgeGraphs: boolean; passwordRecovery?: boolean};
-export type Session = {origin: string; user: User; token: string; expiresAt: number};
+export type Session = {origin: string; user: User; token: string; expiresAt: number; capabilities?: Capabilities};
 export type Transport = (url: string, init?: RequestInit) => Promise<Response>;
 
 const validToken = /^[A-Za-z0-9_-]{43}$/;
@@ -110,8 +110,8 @@ export class API {
     return (await this.response('/api/v1' + route, {signal})).json() as Promise<T>;
   }
 
-  async write<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', route: string, data?: unknown) {
-    const response = await this.response('/api/v1' + route, {method, body: data === undefined ? undefined : JSON.stringify(data)});
+  async write<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', route: string, data?: unknown, signal?: AbortSignal) {
+    const response = await this.response('/api/v1' + route, {method, signal, body: data === undefined ? undefined : JSON.stringify(data)});
     return response.status === 204 ? undefined as T : await response.json() as T;
   }
 

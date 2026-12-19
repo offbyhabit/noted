@@ -13,20 +13,38 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
-      "expo-sqlite",
-      "./plugins/with-project-name"
+      [
+        "expo-sqlite",
+        {
+          "useSQLCipher": true,
+          "enableFTS": true
+        }
+      ],
+      "./plugins/with-project-name",
+      "./plugins/with-android-release",
+      "expo-background-task"
     ],
     "ios": {
       "bundleIdentifier": "net.offbyhabit.noted",
       "supportsTablet": true,
-      "config": {
-        "usesNonExemptEncryption": false
-      }
+      "buildNumber": "1"
     },
     "android": {
       "package": "net.offbyhabit.noted",
       "allowBackup": false,
-      "softwareKeyboardLayoutMode": "resize"
-    }
+      "softwareKeyboardLayoutMode": "resize",
+      "versionCode": 1,
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive.png",
+        "backgroundColor": "#242529"
+      }
+    },
+    "jsEngine": "hermes",
+    "icon": "./assets/icon.png"
   }
 }
