@@ -21,8 +21,11 @@ output="${NOTED_ANDROID_OUTPUT:-$PWD/dist/release}"
 mkdir -p "$output"
 output=$(realpath "$output")
 
-npx --no-install expo prebuild --clean --platform android --no-install
-android/gradlew -p android --max-workers="${NOTED_GRADLE_WORKERS:-4}" :app:assembleRelease :app:bundleRelease
+if [[ "${NOTED_ANDROID_REUSE_PREBUILD:-0}" != 1 ]]; then
+  npx --no-install expo prebuild --clean --platform android --no-install
+fi
+gradle=(android/gradlew -p android --max-workers="${NOTED_GRADLE_WORKERS:-3}")
+"${gradle[@]}" :app:assembleRelease
 
 apk_dir=android/app/build/outputs/apk/release
 verify() {
@@ -46,6 +49,10 @@ for abi in universal armeabi-v7a arm64-v8a x86_64; do
   rm -f "$aligned" "$output/$name.apk.idsig"
   verify "$output/$name.apk"
 done
+
+# AGP resource shrinking produces one output per ABI in split mode.
+# Generate the bundle in an invocation with a single output.
+"${gradle[@]}" -PnotedSplitApks=false :app:bundleRelease
 
 aab="$output/noted-android-v$version.aab"
 jarsigner -keystore "$NOTED_ANDROID_KEYSTORE" -storepass:env NOTED_ANDROID_STOREPASS \
