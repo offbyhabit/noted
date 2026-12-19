@@ -40,10 +40,27 @@ verify() {
 # AGP's React Native pick-first entries can retain some x86 libraries
 # in universal output even when JNI packaging excludes that ABI.
 strip_x86() {
-  local archive=$1 prefix=$2
-  if unzip -Z1 "$archive" | awk -v prefix="$prefix" 'index($0,prefix)==1 {found=1} END {exit !found}'; then
-    zip -qd "$archive" "$prefix*"
-  fi
+  python3 - "$1" "$2" <<'PYZIP'
+from copy import copy
+from pathlib import Path
+from shutil import copyfileobj
+from sys import argv
+from zipfile import ZipFile
+
+archive = Path(argv[1])
+prefix = argv[2]
+filtered = archive.with_suffix(archive.suffix + '.filtered')
+with ZipFile(archive) as source:
+    kept = [entry for entry in source.infolist() if not entry.filename.startswith(prefix)]
+    if len(kept) == len(source.infolist()):
+        raise SystemExit(0)
+    with ZipFile(filtered, 'w') as output:
+        output.comment = source.comment
+        for entry in kept:
+            with source.open(entry) as old, output.open(copy(entry), 'w') as new:
+                copyfileobj(old, new)
+filtered.replace(archive)
+PYZIP
 }
 
 for abi in universal armeabi-v7a arm64-v8a x86_64; do

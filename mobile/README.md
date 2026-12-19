@@ -2,7 +2,7 @@
 
 The native Expo client uses the same Go API and PostgreSQL workspace as the web app. The default server is `https://noted.offbyhabit.net`. A compatible self-hosted HTTPS origin can be entered on the connection screen.
 
-Use Node 24, JDK 17, Android platform 37, build tools 37.0.0, NDK 27.1.12297006, CMake 3.22.1, and Info-ZIP `zip` and `unzip`. The workspace requires a native build with the SQLCipher config plugin enabled.
+Use Node 24, JDK 17, Android platform 37, build tools 37.0.0, NDK 27.1.12297006, CMake 3.22.1, and Python 3. The workspace requires a native build with the SQLCipher config plugin enabled.
 
 ```sh
 npm ci
