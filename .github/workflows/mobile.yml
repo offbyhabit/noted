@@ -118,6 +118,6 @@ jobs:
           test "$(jq -r .commit "$download/version.json")" = "$GITHUB_SHA"
           test "$(jq -r .certificateSha256 "$download/version.json")" = "$EXPECTED_ANDROID_CERT_SHA256"
           apk="$download/noted-android-v${GITHUB_REF_NAME#mobile-v}.apk"
-          actual=$("$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$apk" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}')
+          actual=$("$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$apk" | awk '/certificate SHA-256 digest:/ {print $NF}' | sort -u)
           test "$actual" = "$EXPECTED_ANDROID_CERT_SHA256"
           (cd "$download" && sha256sum --check SHA256SUMS.txt)

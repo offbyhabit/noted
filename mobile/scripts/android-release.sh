@@ -31,7 +31,7 @@ apk_dir=android/app/build/outputs/apk/release
 verify() {
   local artifact=$1 fingerprint
   fingerprint=$("$sdk/apksigner" verify --verbose --print-certs "$artifact" |
-    awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}')
+    awk '/certificate SHA-256 digest:/ {print $NF}' | sort -u)
   [[ "$fingerprint" == "$NOTED_ANDROID_CERT_SHA256" ]] || {
     echo "Unexpected APK signing certificate" >&2; exit 1;
   }
