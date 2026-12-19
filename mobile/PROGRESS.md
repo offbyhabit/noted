@@ -21,6 +21,17 @@
 | M9 · Security and tooling | TypeScript, ESLint, Expo dependency checks, eight mobile unit tests, frontend tests and build, and Go tests against isolated PostgreSQL passed. npm audit reported no high or critical production findings. Remaining findings include build-time Expo tooling and unused CSS selector and HTML math-rendering paths in transitive dependencies. |
 | M10 · Production | Production root and readiness returned HTTP 200. The unauthenticated account endpoint returned HTTP 401. An authorized production account authenticated, retrieved existing note and notebook records, and revoked the temporary session. Silicon production remains on the existing branch and schema. |
 
-## M11–M12 · Build and publication
+## M11 · Signed Android verification
 
-The release configuration emits a universal APK, three ABI APKs, a signed App Bundle, SHA-256 checksums, and version metadata. The universal and ABI APKs share a persistent signing certificate and application identifier. Build, emulator, and publication evidence is added after validation.
+- Version 1.0.0, Android version code 1, and app ID `net.offbyhabit.noted`. The Android manifest requires API 24 and targets API 36. The supported ABIs are ARM64, ARMv7, and x86-64.
+- The standalone APK installed and launched on an Android 16 x86-64 emulator. The production endpoint and existing account worked from the native app. The workspace synchronized, the test session signed out, and no production note was edited.
+- On an isolated Go/PostgreSQL fixture, Android read and edited a technical Markdown note created by the actual web client. The web client reopened the edited note with code and math intact. Android also created a note while offline, reopened it after a process restart, and synchronized on reconnection. A manually triggered Android WorkManager job synchronized another queued note while the app was in the background. The native graph canvas saved a new node.
+- The final universal APK is 38,336,815 bytes. The ARM64 APK is 17,361,161 bytes. Five cold starts on the Android 16 emulator took 1,137, 902, 701, 705, and 270 ms by Activity Manager, with a median of 705 ms. Process PSS was 85,780 KiB on the sign-in screen and 119,894 KiB with the production workspace open.
+- The iOS Hermes bundle exported successfully. Native Xcode build, signing, physical device checks, and TestFlight distribution remain pending.
+- The 14 existing Playwright scenarios passed. Two scenarios passed on a targeted retry after timing out during concurrent native compilation. Go race and vet checks passed against isolated PostgreSQL. The separate server container workflow was blocked by an existing Alpine package pin. Silicon production was left on its current deployment.
+
+## M12 · GitHub publication
+
+- The signed [Android 1.0.0 release](https://github.com/offbyhabit/noted/releases/tag/mobile-v1.0.0-r1) was published from commit [a9d3818487e7f578a45788c9383d44862c838ab2](https://github.com/offbyhabit/noted/commit/a9d3818487e7f578a45788c9383d44862c838ab2). The unpublished original tag was retained after the retry was cut.
+- The [universal APK](https://github.com/offbyhabit/noted/releases/download/mobile-v1.0.0-r1/noted-android-v1.0.0.apk) was downloaded over HTTPS and matched the build byte-for-byte. Its SHA-256 is `87c7bbe1daf4a724795926ad95502b55d712038cab5616c02ca73c50e57285ff`.
+- GitHub digests matched all eight released assets, including the universal APK, three ABI APKs, AAB, checksum file, release notes, and version metadata. The [tagged workflow](https://github.com/offbyhabit/noted/actions/runs/50555969089) passed the mobile quality and HTTPS integration job and proceeded to its independent signed build.
