@@ -21,7 +21,9 @@ module.exports = config => {
     if (patched === source && !source.includes('signed by scripts/android-release.sh')) {
       throw new Error('Expo changed the generated release signing configuration.');
     }
-    result.modResults.contents = patched.replace(/(^android \{\s*$)/m, `$1
+    const keepRules = "rootProject.file('../plugins/android-proguard.pro')";
+    const configured = patched.includes(keepRules) ? patched : patched.replace(/("proguard-rules\.pro")/, '$1, ' + keepRules);
+    result.modResults.contents = configured.replace(/(^android \{\s*$)/m, `$1
     splits {
         abi {
             enable = (findProperty("notedSplitApks") ?: "true").toBoolean()
