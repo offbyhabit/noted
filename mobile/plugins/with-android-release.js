@@ -23,7 +23,8 @@ module.exports = config => {
     }
     const keepRules = "rootProject.file('../plugins/android-proguard.pro')";
     const configured = patched.includes(keepRules) ? patched : patched.replace(/("proguard-rules\.pro")/, '$1, ' + keepRules);
-    result.modResults.contents = configured.replace(/(^android \{\s*$)/m, `$1
+    const withSupportedAbis = configured.replace(/(\bjniLibs\s*\{)/, "$1\n            excludes += ['**/x86/**']");
+    result.modResults.contents = withSupportedAbis.replace(/(^android \{\s*$)/m, `$1
     splits {
         abi {
             enable = (findProperty("notedSplitApks") ?: "true").toBoolean()

@@ -64,10 +64,11 @@ manifest=$("$sdk/aapt" dump badging "$output/noted-android-v$version.apk")
 min=$(awk -F"'" '/^sdkVersion:/ {print $2}' <<< "$manifest")
 target=$(awk -F"'" '/^targetSdkVersion:/ {print $2}' <<< "$manifest")
 grep -Fq "package: name='net.offbyhabit.noted' versionCode='$code' versionName='$version'" <<< "$manifest"
+grep -Fxq "native-code: 'arm64-v8a' 'armeabi-v7a' 'x86_64'" <<< "$manifest"
 if grep -q '^application-debuggable' <<< "$manifest"; then
   echo "Release APK must not be debuggable" >&2; exit 1
 fi
-printf '{"version":"%s","versionCode":%s,"applicationId":"net.offbyhabit.noted","minSdk":%s,"targetSdk":%s,"certificateSha256":"%s","commit":"%s"}\n' \
+printf '{"version":"%s","versionCode":%s,"applicationId":"net.offbyhabit.noted","minSdk":%s,"targetSdk":%s,"abis":["arm64-v8a","armeabi-v7a","x86_64"],"certificateSha256":"%s","commit":"%s"}\n' \
   "$version" "$code" "$min" "$target" "$NOTED_ANDROID_CERT_SHA256" "$(git rev-parse HEAD)" > "$output/version.json"
 (
   cd "$output"

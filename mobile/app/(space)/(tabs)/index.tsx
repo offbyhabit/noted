@@ -39,6 +39,6 @@ export default function Home() {
       {!!roots.length && <Section title="Notebooks">{roots.map(folder => <FolderRow key={folder.id} title={folder.data.name}
         onPress={() => router.push({pathname: '/notes', params: {folder: folder.id}})}/>)}</Section>}
     </ScrollView>
-    <GlassFloatingAction label="New note" icon={Plus} bottom={t.appearance.density === 'compact' ? 72 : 78} onPress={() => void create()}/>
+    <GlassFloatingAction label="New note" icon={Plus} bottom={t.appearance.density === 'compact' ? 88 : 94} onPress={() => void create()}/>
   </Screen>;
 }
