@@ -91,7 +91,9 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          test "$GITHUB_REF_NAME" = "mobile-v$(node -p "require('./mobile/app.json').expo.version")"
+          version=$(node -p "require('./mobile/app.json').expo.version")
+          escaped=${version//./\\.}
+          [[ "$GITHUB_REF_NAME" =~ ^mobile-v${escaped}(-r[1-9][0-9]*)?$ ]]
           export NOTED_ANDROID_KEYSTORE="$RUNNER_TEMP/noted-release.p12"
           trap 'rm -f "$NOTED_ANDROID_KEYSTORE"' EXIT
           printf '%s' "$NOTED_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$NOTED_ANDROID_KEYSTORE"
@@ -103,11 +105,12 @@ jobs:
           EXPECTED_ANDROID_CERT_SHA256: ${{ vars.NOTED_ANDROID_CERT_SHA256 }}
         run: |
           set -euo pipefail
+          version=$(node -p "require('$GITHUB_WORKSPACE/mobile/app.json').expo.version")
           cd "$NOTED_ANDROID_OUTPUT"
           cp "$GITHUB_WORKSPACE/mobile/RELEASE_NOTES.md" .
           if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
-              --title "noted. Android ${GITHUB_REF_NAME#mobile-v}" --notes-file RELEASE_NOTES.md
+              --title "noted. Android $version" --notes-file RELEASE_NOTES.md
           fi
           if [[ "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" == true ]]; then
             gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber ./*.apk ./*.aab SHA256SUMS.txt version.json RELEASE_NOTES.md
@@ -117,7 +120,7 @@ jobs:
           gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir "$download"
           test "$(jq -r .commit "$download/version.json")" = "$GITHUB_SHA"
           test "$(jq -r .certificateSha256 "$download/version.json")" = "$EXPECTED_ANDROID_CERT_SHA256"
-          apk="$download/noted-android-v${GITHUB_REF_NAME#mobile-v}.apk"
+          apk="$download/noted-android-v$version.apk"
           actual=$("$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$apk" | awk '/certificate SHA-256 digest:/ {print $NF}' | sort -u)
           test "$actual" = "$EXPECTED_ANDROID_CERT_SHA256"
           (cd "$download" && sha256sum --check SHA256SUMS.txt)

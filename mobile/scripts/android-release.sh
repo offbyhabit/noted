@@ -37,16 +37,32 @@ verify() {
   }
 }
 
+# AGP's React Native pick-first entries can retain some x86 libraries
+# in universal output even when JNI packaging excludes that ABI.
+strip_x86() {
+  local archive=$1 prefix=$2
+  if unzip -Z1 "$archive" | awk -v prefix="$prefix" 'index($0,prefix)==1 {found=1} END {exit !found}'; then
+    zip -qd "$archive" "$prefix*"
+  fi
+}
+
 for abi in universal armeabi-v7a arm64-v8a x86_64; do
   name="noted-android-v$version"
   if [[ "$abi" != universal ]]; then name="$name-$abi"; fi
   source="$apk_dir/app-$abi-release-unsigned.apk"
+  if [[ "$abi" == universal ]]; then
+    source_copy="$output/$name-unsigned.apk"
+    cp "$source" "$source_copy"
+    strip_x86 "$source_copy" 'lib/x86/'
+    source="$source_copy"
+  fi
   aligned="$output/$name-aligned.apk"
   "$sdk/zipalign" -f -P 16 4 "$source" "$aligned"
   "$sdk/apksigner" sign --ks "$NOTED_ANDROID_KEYSTORE" --ks-key-alias "$NOTED_ANDROID_KEY_ALIAS" \
     --ks-pass env:NOTED_ANDROID_STOREPASS --key-pass env:NOTED_ANDROID_KEYPASS \
     --out "$output/$name.apk" "$aligned"
   rm -f "$aligned" "$output/$name.apk.idsig"
+  if [[ "$abi" == universal ]]; then rm -f "$source_copy"; fi
   verify "$output/$name.apk"
 done
 
@@ -55,9 +71,14 @@ done
 "${gradle[@]}" -PnotedSplitApks=false :app:bundleRelease
 
 aab="$output/noted-android-v$version.aab"
+unsigned_aab="$output/noted-android-v$version-unsigned.aab"
+cp android/app/build/outputs/bundle/release/app-release.aab "$unsigned_aab"
+strip_x86 "$unsigned_aab" 'base/lib/x86/'
+strip_x86 "$unsigned_aab" 'BUNDLE-METADATA/com.android.tools.build.debugsymbols/x86/'
 jarsigner -keystore "$NOTED_ANDROID_KEYSTORE" -storepass:env NOTED_ANDROID_STOREPASS \
   -keypass:env NOTED_ANDROID_KEYPASS -signedjar "$aab" \
-  android/app/build/outputs/bundle/release/app-release.aab "$NOTED_ANDROID_KEY_ALIAS"
+  "$unsigned_aab" "$NOTED_ANDROID_KEY_ALIAS"
+rm -f "$unsigned_aab"
 jarsigner -verify "$aab"
 
 manifest=$("$sdk/aapt" dump badging "$output/noted-android-v$version.apk")

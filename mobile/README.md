@@ -2,7 +2,7 @@
 
 The native Expo client uses the same Go API and PostgreSQL workspace as the web app. The default server is `https://noted.offbyhabit.net`. A compatible self-hosted HTTPS origin can be entered on the connection screen.
 
-Use Node 24, JDK 17, Android platform 37, build tools 37.0.0, NDK 27.1.12297006, and CMake 3.22.1. The workspace requires a native build with the SQLCipher config plugin enabled.
+Use Node 24, JDK 17, Android platform 37, build tools 37.0.0, NDK 27.1.12297006, CMake 3.22.1, and Info-ZIP `zip` and `unzip`. The workspace requires a native build with the SQLCipher config plugin enabled.
 
 ```sh
 npm ci
@@ -18,7 +18,7 @@ Run `NOTED_TEST_DATABASE_URL=<disposable-postgres-url> bash mobile/scripts/test-
 
 1. Update the Expo version, Android `versionCode`, iOS `buildNumber`, npm version and lockfile together. Increase `versionCode` for every Android update. Update [release notes](RELEASE_NOTES.md).
 2. Run the checks above on the candidate branch and verify the signed APK on a compatible emulator or device.
-3. Push a `mobile-v<version>` tag at the exact checked commit. The [mobile workflow](../.github/workflows/mobile.yml) builds, signs, checks, publishes, and downloads the release to compare hashes. Mobile tags target the mobile candidate without promoting the server's `main` branch.
+3. Push a `mobile-v<version>` tag at the exact checked commit. The [mobile workflow](../.github/workflows/mobile.yml) builds, signs, checks, publishes, and downloads the release to compare hashes. Mobile tags target the mobile candidate without promoting the server's `main` branch. If an unpublished build reserved the plain tag, a retry at a corrected commit can use `mobile-v<version>-r1` without moving the original tag.
 4. For a local release, set `ANDROID_HOME`, `JAVA_HOME`, `NOTED_ANDROID_KEYSTORE`, `NOTED_ANDROID_STOREPASS`, `NOTED_ANDROID_KEY_ALIAS`, and `NOTED_ANDROID_CERT_SHA256`, then run `bash mobile/scripts/android-release.sh` from the repository root. Set `NOTED_ANDROID_KEYPASS` only if the key uses a distinct password. The script emits universal and ABI APKs, AAB, checksums, and version metadata in `mobile/dist/release` unless `NOTED_ANDROID_OUTPUT` is set.
 
 GitHub Actions uses the encrypted repository secrets `NOTED_ANDROID_KEYSTORE_BASE64`, `NOTED_ANDROID_STOREPASS`, and, if needed, `NOTED_ANDROID_KEYPASS`. Set the public repository variables `NOTED_ANDROID_KEY_ALIAS` and `NOTED_ANDROID_CERT_SHA256` to the release alias and lowercase certificate fingerprint without separators. Base64 encodes the keystore for secret transport. The encrypted GitHub secret and the PKCS#12 password protect it.
